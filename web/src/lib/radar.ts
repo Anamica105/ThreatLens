@@ -5,11 +5,13 @@
  * (tech stack + ingested log sources) and from research runs that name the threat's CVEs.
  */
 import type { Tone } from "./constants";
+import type { HuntPack, SectorRelevance } from "./sectors";
 import type { Severity } from "./types";
 
 export type ExploitationStatus = "cisa_kev" | "zero_day" | "active_exploit";
 export type ExposureStatus = "exposed" | "not_applicable" | "unverified";
-export type HuntReadiness = "ready" | "partial" | "blind_spot";
+/** unverified: sector-only client (no log inventory), so ThreatLens makes no Ready / Blind spot claim. */
+export type HuntReadiness = "ready" | "partial" | "blind_spot" | "unverified";
 export type RadarHuntStatus = "not_hunted" | "in_progress" | "clean" | "suspicious";
 export type QueryLanguage = "spl" | "kql" | "sigma";
 
@@ -92,6 +94,10 @@ export interface ClientThreatMapping {
   workspace_id: string;
   workspace_name: string;
   color: string;
+  /** sector: profile only (no client data). inventory: the optional inventory verifies exposure / readiness. */
+  mode: "sector" | "inventory";
+  sector: SectorRelevance;
+  hunt_pack: HuntPack;
   exposure: { status: ExposureStatus; matched: TechMatch[]; reason: string };
   readiness: {
     status: HuntReadiness;
@@ -136,6 +142,7 @@ export const READINESS: Record<HuntReadiness, { label: string; short: string; to
   ready: { label: "Ready", short: "Ready", tone: "success" },
   partial: { label: "Partial / workaround", short: "Partial", tone: "warning" },
   blind_spot: { label: "Blind spot", short: "Blind spot", tone: "danger" },
+  unverified: { label: "Self-check (see prerequisites)", short: "Self-check", tone: "muted" },
 };
 
 export const HUNT: Record<RadarHuntStatus, { label: string; tone: Tone }> = {
@@ -153,16 +160,19 @@ export const LANGUAGE: Record<QueryLanguage, { label: string; platform: string }
 
 export interface RadarFilters {
   ws: string; // "all" or workspace id
+  /** exposed: verified exposed (inventory) OR sector relevance >= 50. */
   exposure: "exposed" | "all";
   readiness: "any" | "ready" | "blind_spot";
   exploitation: "any" | "cisa_kev" | "zero_day";
 }
 
+export const isRelevant = (m: ClientThreatMapping) => m.exposure.status === "exposed" || m.sector.score >= 50;
+
 /** Mappings a threat shows under the current filters; a threat with none is hidden. */
 export function visibleMappings(t: RadarThreat, f: RadarFilters): ClientThreatMapping[] {
   return t.mappings.filter((m) =>
     (f.ws === "all" || m.workspace_id === f.ws) &&
-    (f.exposure === "all" || m.exposure.status === "exposed") &&
+    (f.exposure === "all" || isRelevant(m)) &&
     (f.readiness === "any" || m.readiness.status === f.readiness),
   );
 }

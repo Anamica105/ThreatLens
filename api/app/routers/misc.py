@@ -142,7 +142,10 @@ def create_workspace(body: WorkspaceIn, db: Session = Depends(get_db), user: Use
     wid = slug(body.name)[:40]
     if db.get(Workspace, wid):
         raise HTTPException(409, "A workspace with this name already exists")
+    from ..sectors import dialect_for_platforms, sector_for_industry
+
     w = Workspace(id=wid, **body.model_dump())
+    w.sector, w.dialect = sector_for_industry(body.industry), dialect_for_platforms(body.platforms)  # editable in Settings > Clients
     db.add(w)
     db.commit()
     return workspace_dict(w)

@@ -14,8 +14,9 @@ import { Alert } from "../ui/feedback";
 import { Segmented, Select } from "../ui/forms";
 import { Drawer } from "../ui/overlay";
 import { relative, utc } from "@/lib/format";
+import { BAND, DIALECT_LABEL } from "@/lib/sectors";
 import {
-  EXPLOITATION, EXPOSURE, HUNT, LANGUAGE, READINESS, visibleMappings,
+  EXPLOITATION, EXPOSURE, HUNT, LANGUAGE, READINESS, isRelevant, visibleMappings,
   type ClientThreatMapping, type MappedSource, type QueryLanguage, type RadarFilters, type RadarResponse, type RadarThreat,
 } from "@/lib/radar";
 
@@ -34,7 +35,7 @@ export function RadarFilterBar({ value, onChange, workspaces }:
       </FilterGroup>
       <FilterGroup label="Exposure">
         <Segmented size="sm" ariaLabel="Exposure" value={value.exposure} onChange={(v) => set("exposure", v)}
-          options={[{ value: "exposed", label: "Exposed only" }, { value: "all", label: "All" }]} />
+          options={[{ value: "exposed", label: "Relevant only" }, { value: "all", label: "All" }]} />
       </FilterGroup>
       <FilterGroup label="Hunt readiness">
         <Segmented size="sm" ariaLabel="Hunt readiness" value={value.readiness} onChange={(v) => set("readiness", v)}
@@ -63,13 +64,13 @@ function FilterGroup({ label, children }: { label: string; children: React.React
 
 export function RadarSummary({ threats, filters }: { threats: RadarThreat[]; filters: RadarFilters }) {
   const scoped = threats.flatMap((t) => t.mappings.filter((m) => filters.ws === "all" || m.workspace_id === filters.ws));
-  const exposed = scoped.filter((m) => m.exposure.status === "exposed");
+  const exposed = scoped.filter(isRelevant);
   const tiles = [
     { label: "Active threats", value: threats.length, hint: `${threats.filter((t) => t.exploitation_status.includes("cisa_kev")).length} on CISA KEV`, tone: "var(--text-primary)" },
-    { label: "Exposed client pairs", value: exposed.length, hint: `${scoped.filter((m) => m.exposure.status === "unverified").length} unverified`, tone: "var(--danger)" },
+    { label: "Relevant client pairs", value: exposed.length, hint: `${scoped.filter((m) => m.sector.band === "critical" || m.sector.band === "high").length} high sector relevance`, tone: "var(--danger)" },
     { label: "Blind spots on exposed", value: exposed.filter((m) => m.readiness.status === "blind_spot").length,
       hint: `${exposed.filter((m) => m.readiness.status === "partial").length} on a workaround`, tone: "var(--warning)" },
-    { label: "Exposed, not hunted", value: exposed.filter((m) => m.hunt.status === "not_hunted").length,
+    { label: "Relevant, not hunted", value: exposed.filter((m) => m.hunt.status === "not_hunted").length,
       hint: `${exposed.filter((m) => m.hunt.status === "suspicious").length} suspicious`, tone: "var(--accent-text)" },
   ];
   return (
@@ -141,7 +142,7 @@ export function ThreatCard({ threat, filters, onOpen }:
           <h3 className="text-h4 font-semibold">Clients</h3>
           {hidden > 0 && <span className="text-caption text-fg-muted">{hidden} hidden by filters</span>}
         </div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2">
           {mappings.map((m) => <ClientBadge key={m.workspace_id} m={m} onClick={() => onOpen(threat.id, m.workspace_id)} />)}
         </div>
       </section>
@@ -161,6 +162,7 @@ function ImpactCol({ icon, label, children }: { icon: React.ReactNode; label: st
 function ClientBadge({ m, onClick }: { m: ClientThreatMapping; onClick: () => void }) {
   const na = m.exposure.status === "not_applicable";
   const matched = m.exposure.matched[0];
+  const band = BAND[m.sector.band];
   return (
     <button type="button" onClick={onClick} aria-label={`Open hunt details for ${m.workspace_name}`}
       className={clsx("group min-w-0 rounded-md border bg-surface px-3 py-2.5 text-left transition-colors hover:border-line-hover hover:bg-subtle focus-visible:outline-2 focus-visible:outline-accent",
@@ -170,9 +172,14 @@ function ClientBadge({ m, onClick }: { m: ClientThreatMapping; onClick: () => vo
         <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{m.workspace_name}</span>
         <ChevronRight className="size-4 shrink-0 text-fg-muted group-hover:text-fg" />
       </div>
-      {matched && <div className="mt-0.5 truncate pl-[18px] font-mono text-mono-sm text-fg-muted" title={m.exposure.reason}>{matched.name} {matched.version}</div>}
+      <div className="mt-0.5 truncate pl-[18px] text-mono-sm text-fg-muted" title={m.exposure.reason}>
+        {matched ? <span className="font-mono">{matched.name} {matched.version}</span>
+          : <>{m.sector.sector_label ?? "No sector"}{m.mode === "sector" && " · sector-only"}</>}
+      </div>
       <dl className="mt-2 grid grid-cols-3 gap-1.5">
-        <StatusCell label="Exposure"><Pill tone={EXPOSURE[m.exposure.status].tone}>{EXPOSURE[m.exposure.status].label}</Pill></StatusCell>
+        <StatusCell label="Relevance">
+          <Pill tone={band.tone} title={`${band.label} sector relevance. ${m.sector.factors.map((f) => `+${f.points} ${f.evidence}`).join(" · ")}`}>{m.sector.score}</Pill>
+        </StatusCell>
         <StatusCell label="Logs">
           {na ? <span className="text-caption text-fg-muted">—</span> : <Pill tone={READINESS[m.readiness.status].tone}>{READINESS[m.readiness.status].short}</Pill>}
         </StatusCell>
@@ -212,12 +219,26 @@ export function ClientHuntDrawer({ threat, mapping, onClose }: { threat: RadarTh
       {threat && mapping && (
         <div className="space-y-6">
           <div className="flex flex-wrap gap-2">
-            <Pill tone={EXPOSURE[mapping.exposure.status].tone}>{EXPOSURE[mapping.exposure.status].label}</Pill>
+            <Pill tone={BAND[mapping.sector.band].tone}>Sector relevance {mapping.sector.score} · {BAND[mapping.sector.band].label}</Pill>
+            {mapping.mode === "inventory" && <Pill tone={EXPOSURE[mapping.exposure.status].tone}>{EXPOSURE[mapping.exposure.status].label}</Pill>}
             <Pill tone={READINESS[mapping.readiness.status].tone}>Logs: {READINESS[mapping.readiness.status].label}</Pill>
             <Pill tone={HUNT[mapping.hunt.status].tone} outline={mapping.hunt.status === "not_hunted"}>Hunt: {HUNT[mapping.hunt.status].label}</Pill>
           </div>
 
-          <DrawerSection title="Why this client is impacted">
+          <DrawerSection title="Sector impact rationale">
+            <SectorRationale mapping={mapping} />
+          </DrawerSection>
+
+          {mapping.mode === "sector" ? (<>
+            <DrawerSection title="Environment prerequisites checklist">
+              <PrereqChecklist mapping={mapping} />
+              {threat.fix && <p className="mt-2 text-body-sm text-fg-muted"><span className="font-semibold text-fg">Fix: </span>{threat.fix}</p>}
+            </DrawerSection>
+            <DrawerSection title={`Dialect-mapped queries (${DIALECT_LABEL[mapping.hunt_pack.dialect]})`}>
+              <HuntPackQueries mapping={mapping} />
+            </DrawerSection>
+          </>) : (<>
+          <DrawerSection title="Why this client is impacted (verified by inventory)">
             <p className="text-body-sm text-fg-strong">{mapping.exposure.reason}</p>
             {mapping.exposure.matched.length > 0 && (
               <ul className="mt-2 space-y-2">
@@ -270,6 +291,7 @@ export function ClientHuntDrawer({ threat, mapping, onClose }: { threat: RadarTh
           <DrawerSection title="Client-mapped query">
             <QueryPreview mapping={mapping} />
           </DrawerSection>
+          </>)}
 
           <div className="sticky bottom-0 -mx-5 -mb-4 flex flex-wrap items-center gap-3 border-t border-line bg-raised px-5 py-3">
             <div className="min-w-0 flex-1 text-body-sm">
@@ -399,7 +421,8 @@ function QueryPreview({ mapping }: { mapping: ClientThreatMapping }) {
 /** Compact row for the workbench list rail. */
 export function ThreatRow({ threat, filters }: { threat: RadarThreat; filters: RadarFilters }) {
   const ms = visibleMappings(threat, filters);
-  const exposed = ms.filter((m) => m.exposure.status === "exposed").length;
+  const exposed = ms.filter(isRelevant).length;
+  const top = Math.max(0, ...ms.map((m) => m.sector.score));
   const blind = ms.filter((m) => m.exposure.status === "exposed" && m.readiness.status === "blind_spot").length;
   return (
     <span className="block min-w-0">
@@ -410,9 +433,94 @@ export function ThreatRow({ threat, filters }: { threat: RadarThreat; filters: R
       <span className="mt-1 line-clamp-2 block text-[14px] font-semibold text-fg">{threat.title}</span>
       <span className="mt-1 flex flex-wrap items-center gap-x-2 text-caption text-fg-muted">
         <span className="font-mono">{threat.cves.join(", ")}</span>
-        {exposed > 0 && <span className="text-danger">{exposed} exposed</span>}
+        {exposed > 0 && <span className="text-danger">{exposed} relevant</span>}
+        {top > 0 && <span>top sector score {top}</span>}
         {blind > 0 && <span className="text-warning">{blind} blind spot{blind > 1 ? "s" : ""}</span>}
       </span>
     </span>
+  );
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Sector-first hunt pack
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+const FACTOR_LABEL = { explicit_targeting: "Sector targeting", actor_history: "Actor history", technology: "Technology alignment" } as const;
+const FACTOR_MAX = { explicit_targeting: 40, actor_history: 35, technology: 25 } as const;
+
+function SectorRationale({ mapping }: { mapping: ClientThreatMapping }) {
+  const r = mapping.sector;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-3">
+        <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-subtle" aria-hidden>
+          <div className="h-full rounded-full" style={{ width: `${r.score}%`, background: r.score >= 75 ? "var(--sev-critical)" : r.score >= 50 ? "var(--sev-high)" : r.score >= 25 ? "var(--sev-medium)" : "var(--g-400)" }} />
+        </div>
+        <span className="text-h4 font-semibold tabular">{r.score}<span className="text-caption text-fg-muted">/100</span></span>
+      </div>
+      <ul className="space-y-1 text-body-sm">
+        {(["explicit_targeting", "actor_history", "technology"] as const).map((k) => {
+          const f = r.factors.find((x) => x.kind === k);
+          return (
+            <li key={k} className="flex gap-2">
+              <span className="w-12 shrink-0 text-right font-mono text-mono-sm tabular text-fg-muted">{f ? `+${f.points}` : "0"}/{FACTOR_MAX[k]}</span>
+              <span><span className="font-semibold">{FACTOR_LABEL[k]}</span>{f ? ` · ${f.evidence}` : <span className="text-fg-muted"> · no signal</span>}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-body-sm text-fg-strong">{mapping.hunt_pack.rationale}</p>
+      {mapping.mode === "sector" && (
+        <p className="text-caption text-fg-muted">Sector-only client: ThreatLens holds no logs, telemetry or asset data for {mapping.workspace_name}. Verify the prerequisites below in your environment.</p>
+      )}
+    </div>
+  );
+}
+
+function PrereqChecklist({ mapping }: { mapping: ClientThreatMapping }) {
+  return (
+    <ul className="space-y-2">
+      {mapping.hunt_pack.prerequisites.map((p, i) => (
+        <li key={i} className="flex gap-2 rounded-sm border border-line px-3 py-2">
+          <span aria-hidden className="mt-[3px] size-3.5 shrink-0 rounded-[3px] border border-line-strong" />
+          <div className="min-w-0 flex-1 text-body-sm">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold">{p.verify}</span>
+              <Badge tone={p.required ? "accent" : "muted"}>{p.kind === "technology" ? "Deployment" : p.required ? "Required log source" : "Optional log source"}</Badge>
+            </div>
+            {p.log_source && <div className="mt-0.5 text-caption text-fg-muted">Expected: <span className="font-mono">{p.log_source}</span></div>}
+            {p.placeholder && <div className="mt-0.5 text-caption text-fg-muted">Replace <code className="rounded-sm bg-code px-1 font-mono">{p.placeholder}</code> with yours</div>}
+            {p.detail && <div className="mt-0.5 text-caption text-fg-muted">{p.detail}</div>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function HuntPackQueries({ mapping }: { mapping: ClientThreatMapping }) {
+  const qs = mapping.hunt_pack.queries;
+  if (!qs.length) return <p className="text-body-sm text-fg-muted">No hunt query is published for this threat yet.</p>;
+  return (
+    <div className="space-y-3">
+      {qs.map((q) => (
+        <div key={`${q.dialect}-${q.id}`} className="overflow-hidden rounded-sm border border-line">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+            <Badge tone="accent">{DIALECT_LABEL[q.dialect]}</Badge>
+            {q.fallback && <Badge tone="warning">Workaround</Badge>}
+            <span className="min-w-0 flex-1 text-[14px] font-semibold">{q.title}</span>
+            <CopyButton text={q.body} label="Copy query" />
+          </div>
+          <CodeView body={q.body} platform={q.dialect === "kql" ? "kql_sentinel" : q.dialect} maxLines={14} />
+          {q.lint.length > 0 && (
+            <div className="border-t border-line bg-warning-soft px-3 py-1.5 text-caption text-warning">
+              {q.lint.map((l) => l.message).join(" · ")}
+            </div>
+          )}
+          <div className="border-t border-line px-3 py-1.5 text-caption text-fg-muted">Needs {q.relies_on}</div>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -128,3 +128,47 @@ def put_environment(wid: str, body: EnvironmentIn, db: Session = Depends(get_db)
     w.environment = env
     db.commit()
     return env
+
+
+# ------------------------------------------------------------------ sector-first profile
+
+
+@router.get("/sectors")
+def sector_profiles():
+    """SECTOR_PROFILES for the UI (actors, technologies, impact drivers) plus the supported query dialects."""
+    from ..sectors import DIALECTS, SECTOR_PROFILES
+
+    return {"sectors": [{"id": k, **{x: v[x] for x in ("label", "actors", "technologies", "impact_drivers")}} for k, v in SECTOR_PROFILES.items()],
+            "dialects": DIALECTS}
+
+
+class ProfileIn(BaseModel):
+    sector: str
+    region: str = Field(default="", max_length=60)
+    dialect: Literal["spl", "kql", "sigma", "aql"] = "sigma"
+
+
+@router.put("/workspaces/{wid}/profile")
+def put_profile(wid: str, body: ProfileIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    from ..sectors import SECTORS
+
+    _require_workspace_admin(user)
+    w = db.get(Workspace, wid)
+    if w is None:
+        raise HTTPException(404, "Workspace not found")
+    if body.sector not in SECTORS:
+        raise HTTPException(422, f"Unknown sector: {body.sector}")
+    w.sector, w.region, w.dialect = body.sector, body.region.strip() or None, body.dialect
+    db.commit()
+    return {"sector": w.sector, "region": w.region, "dialect": w.dialect, "telemetry_connector": w.telemetry_connector}
+
+
+@router.delete("/workspaces/{wid}/environment", status_code=204)
+def clear_environment(wid: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Drop the optional inventory: the client becomes sector-only (no client data held)."""
+    _require_workspace_admin(user)
+    w = db.get(Workspace, wid)
+    if w is None:
+        raise HTTPException(404, "Workspace not found")
+    w.environment = None
+    db.commit()

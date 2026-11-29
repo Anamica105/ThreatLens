@@ -8,8 +8,11 @@ import { Button, ButtonLink, IconButton } from "@/components/ui/button";
 import { Alert, ErrorState, SkeletonRows, useToast } from "@/components/ui/feedback";
 import { ChipInput, Field, Input, Select, Toggle } from "@/components/ui/forms";
 import { Page, PageHeader, Panel } from "@/components/ui/layout";
-import { put } from "@/lib/api";
+import { api, put } from "@/lib/api";
 import type { ClientEnvironment } from "@/lib/client-assets";
+import { DIALECT_LABEL, SECTOR_LABEL } from "@/lib/sectors";
+import type { Workspace } from "@/lib/types";
+import { Badge } from "@/components/ui/badges";
 import { useApi } from "@/lib/hooks";
 
 type Catalog = { technologies: { tag: string; label: string }[]; log_categories: { id: string; label: string }[] };
@@ -66,6 +69,15 @@ export default function ClientInventory() {
   const patchLog = (i: number, p: Partial<Log>) => { setLogs(logs.map((l, j) => (j === i ? { ...l, ...p } : l))); setDirty(true); };
   const techLabel = (tag: string) => catalog?.technologies.find((t) => t.tag === tag)?.label;
 
+  const clearInventory = async () => {
+    if (!window.confirm(`Remove the inventory for ${ws?.name ?? id}? Domains, hostnames, tech stack and log sources are deleted; the client becomes sector-only.`)) return;
+    try {
+      await api(`/api/workspaces/${id}/environment`, { method: "DELETE" });
+      await Promise.all([reload(), reloadWorkspaces()]);
+      toast({ tone: "success", message: "Inventory removed. Threat Radar now uses the sector profile only." });
+    } catch (e) { toast({ tone: "danger", message: (e as Error).message }); }
+  };
+
   const save = async () => {
     setSaving(true);
     try {
@@ -89,8 +101,8 @@ export default function ClientInventory() {
   return (
     <Page>
       <PageHeader crumbs={[{ label: "Settings", href: "/settings" }, { label: "Clients", href: "/settings/clients" }, { label: ws?.name ?? id }]}
-        title={<span className="flex items-center gap-2">{ws && <span className="size-3 rounded-[2px]" style={{ background: ws.color }} />}{ws?.name ?? id} inventory</span>}
-        description={env?.inventory_updated ? `Last updated ${env.inventory_updated}` : "No inventory yet"}
+        title={<span className="flex items-center gap-2">{ws && <span className="size-3 rounded-[2px]" style={{ background: ws.color }} />}{ws?.name ?? id}</span>}
+        description={env?.inventory_updated ? `Sector-first profile · optional inventory last updated ${env.inventory_updated}` : "Sector-first profile · no inventory held (sector-only)"}
         actions={<>
           <ButtonLink href={`/radar?ws=${id}`} icon={<Radar />}>Threat Radar</ButtonLink>
           {canEdit && <Button variant="primary" onClick={save} loading={saving} disabled={!dirty || !env}>Save inventory</Button>}
@@ -99,6 +111,16 @@ export default function ClientInventory() {
       {error ? <ErrorState error={error} onRetry={reload} /> : !env ? <SkeletonRows rows={6} /> : (
         <div className="max-w-5xl space-y-4">
           {!canEdit && <Alert tone="info" title="Read only">Only leads and admins can change a client&apos;s inventory.</Alert>}
+          {ws && <ProfilePanel key={ws.id} ws={ws} canEdit={canEdit} onSaved={reloadWorkspaces} />}
+          <div className="flex flex-wrap items-end justify-between gap-2 pt-2">
+            <div>
+              <h2 className="text-h3 font-semibold">Optional inventory (advanced)</h2>
+              <p className="text-body-sm text-fg-muted">Only if this client agrees to share it. Upgrades Threat Radar from sector relevance to verified exposure and log readiness, and keeps the client&apos;s own hosts out of IoCs.</p>
+            </div>
+            {canEdit && (env.tech_stack.length > 0 || env.log_sources.length > 0 || env.domains.length > 0) && (
+              <Button size="sm" variant="danger" onClick={clearInventory}>Remove inventory (sector-only)</Button>
+            )}
+          </div>
           <fieldset disabled={!canEdit} className="space-y-4">
             <Panel title="Inventory status">
               <Toggle checked={complete} onChange={touch(setComplete)} label="This inventory is complete" />
@@ -188,5 +210,41 @@ export default function ClientInventory() {
         </div>
       )}
     </Page>
+  );
+}
+
+
+/** Sector-first profile: sector, region, query dialect. The telemetry connector is reserved for a later phase. */
+function ProfilePanel({ ws, canEdit, onSaved }: { ws: Workspace; canEdit: boolean; onSaved: () => Promise<void> | void }) {
+  const toast = useToast();
+  const [sector, setSector] = useState<string>(ws.sector ?? "");
+  const [region, setRegion] = useState(ws.region ?? "");
+  const [dialect, setDialect] = useState<string>(ws.dialect ?? "sigma");
+  const [saving, setSaving] = useState(false);
+  const dirty = sector !== (ws.sector ?? "") || region !== (ws.region ?? "") || dialect !== (ws.dialect ?? "sigma");
+  const save = async () => {
+    setSaving(true);
+    try {
+      await put(`/api/workspaces/${ws.id}/profile`, { sector, region, dialect });
+      await onSaved();
+      toast({ tone: "success", message: "Profile saved. Sector relevance updates on Threat Radar immediately." });
+    } catch (e) { toast({ tone: "danger", message: (e as Error).message }); } finally { setSaving(false); }
+  };
+  return (
+    <Panel title="Client profile" actions={canEdit && <Button size="sm" variant="primary" onClick={save} loading={saving} disabled={!dirty || !sector}>Save profile</Button>}>
+      <fieldset disabled={!canEdit} className="grid gap-4 md:grid-cols-4">
+        <Field label="Industry sector" htmlFor="p-sector">
+          <Select id="p-sector" value={sector} onChange={setSector}
+            options={[{ value: "", label: "Select…" }, ...Object.entries(SECTOR_LABEL).map(([value, label]) => ({ value, label }))]} />
+        </Field>
+        <Field label="Region" htmlFor="p-region"><Input id="p-region" value={region} onChange={(e) => setRegion(e.target.value)} placeholder="EU, North America…" /></Field>
+        <Field label="SIEM query dialect" htmlFor="p-dialect">
+          <Select id="p-dialect" value={dialect} onChange={setDialect} options={Object.entries(DIALECT_LABEL).map(([value, label]) => ({ value, label }))} />
+        </Field>
+        <Field label="Telemetry connector" help="Live client log ingestion is planned; ThreatLens reads no client telemetry today.">
+          <div className="flex h-9 items-center"><Badge tone="muted">Not connected</Badge></div>
+        </Field>
+      </fieldset>
+    </Panel>
   );
 }

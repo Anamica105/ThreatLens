@@ -30,6 +30,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .models import ActiveThreat, Research, Result, Workspace
+from .sectors import PLACEHOLDERS, dialect_for_platforms, rationale, relevance
 
 # --------------------------------------------------------------------------------------------------------------------
 # Normalized vocabularies
@@ -283,6 +284,40 @@ THREATS: list[dict] = [
     },
 ]
 
+# Sector-first additions to the seed threats (merged into existing rows by ensure_seed): sectors named in the (demo)
+# reporting, and QRadar AQL hunts. {lsrc:<category>} is the client's log source name, or a placeholder.
+SEED_EXTRAS: dict[str, dict] = {
+    "AT-2026-0412": {"target_sectors": [], "actors": [], "queries": [
+        {"id": "Q5", "category": "vcenter", "language": "aql", "title": "vpxd crash, SSH enablement and SSO changes",
+         "body": "SELECT DATEFORMAT(starttime, 'yyyy-MM-dd HH:mm') AS event_time, sourceip, LOGSOURCENAME(logsourceid) AS log_source,\n"
+                 "       UTF8(payload) AS message\nFROM events\nWHERE LOGSOURCENAME(logsourceid) ILIKE '{lsrc:vcenter}'\n"
+                 "  AND (UTF8(payload) ILIKE '%Segmentation fault%' OR UTF8(payload) ILIKE '%watchdog-vpxd%'\n"
+                 "       OR UTF8(payload) ILIKE '%Enabled SSH%' OR UTF8(payload) ILIKE '%PrincipalCreated%' OR UTF8(payload) ILIKE '%ExportVm%')\n"
+                 "ORDER BY starttime DESC\nLAST 14 DAYS"}]},
+    "AT-2026-0415": {"target_sectors": ["government"], "actors": [], "queries": [
+        {"id": "Q4", "category": "web_access", "language": "aql", "title": "Exploit requests and web shell access on Drupal sites",
+         "body": "SELECT sourceip, UTF8(payload) AS request, COUNT(*) AS hits\nFROM events\n"
+                 "WHERE LOGSOURCENAME(logsourceid) ILIKE '{lsrc:web_access}'\n"
+                 "  AND ((UTF8(payload) ILIKE '%POST %' AND UTF8(payload) ILIKE '%element_parents%')\n"
+                 "       OR UTF8(payload) ILIKE '%/sites/default/files/%.php%')\nGROUP BY sourceip, request\nORDER BY hits DESC\nLAST 14 DAYS"}]},
+    "AT-2026-0418": {"target_sectors": ["government", "healthcare"], "actors": [], "queries": [
+        {"id": "Q5", "category": "mitel_appliance", "language": "aql", "title": "Traversal and ReconcileWizard requests on MiCollab",
+         "body": "SELECT sourceip, UTF8(payload) AS request, COUNT(*) AS hits\nFROM events\n"
+                 "WHERE LOGSOURCENAME(logsourceid) ILIKE '{lsrc:mitel_appliance}'\n"
+                 "  AND (UTF8(payload) ILIKE '%..;/%' OR UTF8(payload) ILIKE '%ReconcileWizard%' OR UTF8(payload) ILIKE '%/npm-admin/%')\n"
+                 "  AND NOT (INCIDR('10.0.0.0/8', sourceip) OR INCIDR('192.168.0.0/16', sourceip))\nGROUP BY sourceip, request\nORDER BY hits DESC\nLAST 30 DAYS"}]},
+    "AT-2026-0421": {"target_sectors": ["government", "banking_finance"], "actors": [], "queries": [
+        {"id": "Q7", "category": "edr_network", "language": "aql", "title": "Outlook connecting to external SMB",
+         "body": "SELECT DATEFORMAT(starttime, 'yyyy-MM-dd HH:mm') AS event_time, sourceip, destinationip, destinationport, \"Process Name\"\n"
+                 "FROM events\nWHERE LOGSOURCENAME(logsourceid) ILIKE '{lsrc:edr_network}'\n"
+                 "  AND \"Process Name\" ILIKE '%outlook.exe' AND destinationport IN (445, 139)\n"
+                 "  AND NOT (INCIDR('10.0.0.0/8', destinationip) OR INCIDR('172.16.0.0/12', destinationip) OR INCIDR('192.168.0.0/16', destinationip))\n"
+                 "ORDER BY starttime DESC\nLAST 14 DAYS"}]},
+}
+
+DEMO_PROFILES = {"acme": ("banking_finance", "North America", "spl"), "contoso": ("energy_utilities", "EU", "spl"),
+                 "northwind": ("healthcare", "UK", "kql")}
+
 # Research runs seeded so hunt status shows every state: (title, cve, status, {workspace: result status}, summary).
 DEMO_RUNS = [
     ("VMware vCenter DCERPC heap overflow (CVE-2026-123903)", "CVE-2026-123903", "in_review", {"acme": "pending"},
@@ -298,13 +333,37 @@ DEMO_RUNS = [
 # --------------------------------------------------------------------------------------------------------------------
 
 
+def _with_extras(tid: str, detail: dict) -> dict:
+    ex = SEED_EXTRAS.get(tid)
+    if not ex or "target_sectors" in detail:
+        return detail
+    d = copy.deepcopy(detail)
+    d["target_sectors"], d["actors"] = ex["target_sectors"], ex["actors"]
+    have = {(q["language"], q["id"]) for q in d.get("queries", [])}
+    d["queries"] = d.get("queries", []) + [q for q in ex["queries"] if (q["language"], q["id"]) not in have]
+    return d
+
+
 def ensure_seed(db: Session) -> None:
+    from .sectors import dialect_for_platforms, sector_for_industry
+
     now = datetime.now(timezone.utc)
     if not db.query(ActiveThreat).count():
         for t in THREATS:
             db.add(ActiveThreat(id=t["id"], title=t["title"], cves=t["cves"], severity=t["severity"], exploitation_status=t["exploitation_status"],
-                                affected_technologies=t["affected_technologies"], detail=copy.deepcopy(t["detail"]),
+                                affected_technologies=t["affected_technologies"], detail=_with_extras(t["id"], t["detail"]),
                                 first_seen=now - timedelta(days=t["first_seen_days"]), updated_at=now - timedelta(hours=6)))
+    else:
+        for row in db.query(ActiveThreat).all():  # threats seeded before sector-first: add sectors + AQL hunts
+            d = _with_extras(row.id, row.detail or {})
+            if d is not row.detail:
+                row.detail = d
+    for w in db.query(Workspace).all():  # sector-first profile for every workspace that has none yet
+        if not w.sector:
+            demo = DEMO_PROFILES.get(w.id)
+            w.sector = demo[0] if demo else sector_for_industry(w.industry)
+            w.region = w.region or (demo[1] if demo else None)
+            w.dialect = w.dialect or (demo[2] if demo else dialect_for_platforms(w.platforms))
     for wid, env in ENVIRONMENTS.items():
         w = db.get(Workspace, wid)
         if w is None:
@@ -385,8 +444,12 @@ def _languages(ws: Workspace) -> list[str]:
     langs = []
     if "spl" in plats:
         langs.append("spl")
-    if any(p.startswith("kql") for p in plats):
+    if any(p.startswith("kql") for p in plats) or ws.dialect == "kql":
         langs.append("kql")
+    if "aql" in plats or ws.dialect == "aql":
+        langs.append("aql")
+    if ws.dialect == "spl" and "spl" not in langs:
+        langs.insert(0, "spl")
     langs.append("sigma")
     return langs
 
@@ -400,8 +463,13 @@ def _render(body: str, sources: dict[str, list[dict]], assets: list[str]) -> str
         ls = sources.get(m.group(1))
         return (ls[0].get("table") or ls[0].get("sourcetype")) if ls else f"<not_ingested:{m.group(1)}>"
 
+    def lsrc(m):
+        ls = sources.get(m.group(1))
+        return f"%{ls[0].get('sourcetype') or ls[0].get('index') or ls[0].get('table')}%" if ls else f"<not_ingested:{m.group(1)}>"
+
     body = re.sub(r"\{src:([a-z_]+)\}", src, body)
     body = re.sub(r"\{tbl:([a-z_]+)\}", tbl, body)
+    body = re.sub(r"\{lsrc:([a-z_]+)\}", lsrc, body)
     hosts = [a for a in assets if not a.startswith("~") and " " not in a]
     return body.replace("{assets}", ", ".join(f'"{a}"' for a in hosts) or '"<asset list>"')
 
@@ -460,7 +528,12 @@ def client_mapping(threat: ActiveThreat, ws: Workspace, hunt: dict) -> dict:
         if req["required"]:
             missing.append({"category": cat, "label": label, "expected_sourcetypes": req.get("sourcetypes", []),
                             "fallbacks": [LOG_CATEGORIES.get(f["category"], f["category"]) for f in req.get("fallbacks", [])]})
-    if missing:
+    has_log_inventory = bool((ws.environment or {}).get("log_sources"))
+    if not has_log_inventory:
+        # Sector-only client: ThreatLens does not know what it logs, so no Ready / Blind spot claim; see the hunt pack.
+        readiness = {"status": "unverified", "summary": "No log inventory for this client; confirm the prerequisites checklist."}
+        missing, workarounds = [], []
+    elif missing:
         readiness = {"status": "blind_spot", "summary": "Missing " + "; ".join(f"{m['label']} ({', '.join(m['expected_sourcetypes'][:2])})" for m in missing)}
     elif workarounds:
         readiness = {"status": "partial", "summary": "; ".join(f"{w['label']} not ingested, hunting via {w['via']}" for w in workarounds)}
@@ -511,13 +584,65 @@ def client_mapping(threat: ActiveThreat, ws: Workspace, hunt: dict) -> dict:
         f"Gaps: {readiness['summary'].rstrip('.')}." if readiness["status"] != "ready" else "",
     ] if x)
 
+    rel = relevance(ws.sector, text=" ".join([threat.title, detail.get("business_risk", ""), detail.get("blast_radius_summary", ""),
+                                               " ".join(detail.get("attack_vectors", []))]),
+                    target_sectors=detail.get("target_sectors"), actors=detail.get("actors"), technologies=list(tags))
+    inventory = bool((ws.environment or {}).get("tech_stack") or (ws.environment or {}).get("log_sources"))
     return {
         "workspace_id": ws.id, "workspace_name": ws.name, "color": ws.color,
+        "mode": "inventory" if inventory else "sector",
+        "sector": rel, "hunt_pack": hunt_pack(threat, ws, rel),
         "exposure": exposure, "readiness": readiness,
         "requirements": {"sources": req_sources, "fields": fields, "permissions": permissions, "prerequisites": prerequisites, "queries": queries},
         "hunt": hunt,
         "launch": {"seed": launch_seed, "workspace_ids": [ws.id]},
     }
+
+
+def _placeholder_render(body: str, dialect: str, tags: list[str]) -> str:
+    def ph(cat: str, kind: str) -> str:
+        p = PLACEHOLDERS.get(cat, {})
+        return p.get(kind) or f"<your_{cat}_{'index' if kind == 'spl' else 'table' if kind == 'kql' else 'log_source'}>"
+
+    body = re.sub(r"\{src:([a-z_]+)\}", lambda m: ph(m.group(1), "spl"), body)
+    body = re.sub(r"\{tbl:([a-z_]+)\}", lambda m: ph(m.group(1), "kql"), body)
+    body = re.sub(r"\{lsrc:([a-z_]+)\}", lambda m: ph(m.group(1), "aql"), body)
+    return body.replace("{assets}", ", ".join(f'"<your_{t.replace("-", "_")}_hosts>"' for t in tags) or '"<your_asset_list>"')
+
+
+_LINT_PLATFORM = {"spl": "spl", "kql": "kql_sentinel", "sigma": "sigma", "aql": "aql"}
+
+
+def hunt_pack(threat: ActiveThreat, ws: Workspace, rel: dict) -> dict:
+    """Self-service hunt pack for a client with no data in ThreatLens: (1) sector impact rationale, (2) environment
+    prerequisites ("Verify if <tech> is deployed" + required log source + placeholder), (3) queries in the client's
+    dialect with generic placeholders (index=<your_web_index>). Sigma is always included as the portable form."""
+    from .detection import lint
+
+    detail = threat.detail or {}
+    dialect = ws.dialect or dialect_for_platforms(ws.platforms or [])
+    tags = list(threat.affected_technologies or [])
+    prereqs = [{"kind": "technology", "verify": f"Verify if {TECHNOLOGIES.get(t, {'label': t})['label']} is deployed",
+                "log_source": "", "placeholder": "", "required": True,
+                "detail": "; ".join(detail.get("affected_versions", [])[:3])} for t in tags]
+    for req in detail.get("required_telemetry", []):
+        cat = req["category"]
+        prereqs.append({"kind": "log_source", "verify": f"Confirm {LOG_CATEGORIES.get(cat, cat)} is collected",
+                        "log_source": ", ".join(req.get("sourcetypes", [])[:3]) + (f" (events {', '.join(req['event_ids'])})" if req.get("event_ids") else ""),
+                        "placeholder": PLACEHOLDERS.get(cat, {}).get("aql" if dialect == "aql" else "kql" if dialect == "kql" else "spl", ""),
+                        "required": bool(req.get("required")),
+                        "detail": "; ".join(f"fallback: {LOG_CATEGORIES.get(f['category'], f['category'])}" for f in req.get("fallbacks", []))})
+    wanted = [dialect] if dialect != "sigma" else []
+    queries = []
+    for q in detail.get("queries", []):
+        if q["language"] not in wanted + ["sigma"]:
+            continue
+        body = _placeholder_render(q["body"], dialect, tags)
+        queries.append({"id": q["id"], "dialect": q["language"], "title": q["title"], "fallback": bool(q.get("fallback")),
+                        "relies_on": LOG_CATEGORIES.get(q["category"], q["category"]), "body": body,
+                        "lint": [{"severity": "warning", "message": m} for m in lint(_LINT_PLATFORM[q["language"]], body)]})
+    queries.sort(key=lambda q: (q["dialect"] == "sigma", q["fallback"]))
+    return {"dialect": dialect, "rationale": rationale(rel, threat.title), "prerequisites": prereqs, "queries": queries}
 
 
 EXPLOITATION_LABELS = {"cisa_kev": "CISA KEV", "zero_day": "Zero-day", "active_exploit": "Active exploitation"}

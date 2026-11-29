@@ -617,7 +617,8 @@ def lint(platform: str, body: str, techniques=None) -> list[str]:
     if re.sub(r"\\.", "", b).count('"') % 2:
         issues.append("Unbalanced double quotes")
     if platform in ("kql_sentinel", "kql_defender"):
-        if not re.match(r"^(let\s|union\s|[A-Z][A-Za-z0-9_]+|_?[Ii]m_?[A-Z][A-Za-z0-9_]*)", b):  # im*/_Im_*: ASIM parsers
+        # im*/_Im_*: ASIM parsers; <YourTable>: a hunt-pack placeholder the client replaces with its own table.
+        if not re.match(r"^(let\s|union\s|[A-Z][A-Za-z0-9_]+|_?[Ii]m_?[A-Z][A-Za-z0-9_]*|<[A-Za-z][A-Za-z0-9_]*>)", b):
             issues.append("KQL should start with a table name, let or union")
         if re.search(r"\bindex\s*=", b):
             issues.append("SPL syntax (index=) in a KQL query")

@@ -38,7 +38,13 @@ class Workspace(Base):
     field_mappings: Mapped[dict] = mapped_column(JSON, default=dict)
     log_sources: Mapped[list] = mapped_column(JSON, default=list)
     products: Mapped[list] = mapped_column(JSON, default=list)  # technology in scope, drives applicability
-    # Threat Radar inventory: {"inventory_complete": bool, "tech_stack": [...], "log_sources": [...]} (see app/radar.py).
+    # Sector-first profile (app/sectors.py): all ThreatLens needs to rank threats for a client.
+    sector: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    dialect: Mapped[str | None] = mapped_column(String(10), nullable=True)  # spl | kql | sigma | aql
+    telemetry_connector: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # reserved for live ingestion; always null
+    # OPTIONAL inventory (Settings > Clients > advanced): upgrades Threat Radar to verified exposure / readiness.
+    # {"inventory_complete": bool, "tech_stack": [...], "log_sources": [...], "domains": [...], ...} (see app/radar.py).
     environment: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     branding: Mapped[dict] = mapped_column(JSON, default=dict)
     default_tlp: Mapped[str] = mapped_column(String(20), default="AMBER")

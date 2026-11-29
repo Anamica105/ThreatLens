@@ -1,4 +1,5 @@
 import type { ClientEnvironment } from "./client-assets";
+import type { IndustrySector, QueryDialect, TelemetryConnector } from "./sectors";
 
 export type Severity = "critical" | "high" | "medium" | "low" | "informational";
 export type ResearchStatus = "draft" | "running" | "in_review" | "published" | "archived" | "failed";
@@ -14,6 +15,8 @@ export interface Workspace {
   branding: { primary?: string; disclaimer?: string; has_logo?: boolean }; default_tlp: string; research_count?: number;
   /** Threat Radar / target-asset inventory, edited in Settings → Clients. Null until someone fills it in. */
   environment?: ClientEnvironment | null;
+  /** Sector-first profile: all ThreatLens needs to rank threats for this client. */
+  sector?: IndustrySector | null; region?: string | null; dialect?: QueryDialect | null; telemetry_connector?: TelemetryConnector | null;
 }
 
 export interface Tactic { id: string; name: string; short: string; count?: number }
