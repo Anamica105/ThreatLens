@@ -2,15 +2,16 @@
 
 import { Newspaper, RefreshCw, Settings2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { BriefingBanner, ClusterCard } from "@/components/digest/digest";
+import { BriefingBanner, ClusterCard, ClusterRow } from "@/components/digest/digest";
 import { useApp } from "@/components/providers";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui/feedback";
 import { Segmented, Select } from "@/components/ui/forms";
 import { Page, PageHeader } from "@/components/ui/layout";
+import { Workbench, WorkbenchItem, useSelection } from "@/components/ui/workbench";
 import { post } from "@/lib/api";
 import type { DigestPage } from "@/lib/digest";
-import { useApi } from "@/lib/hooks";
+import { useApi, useLocalStorage } from "@/lib/hooks";
 
 /**
  * Daily Emerging-Threat Digest.
@@ -25,10 +26,11 @@ export default function DigestPageView() {
   const { user, activeWorkspace } = useApp();
   const toast = useToast();
   const canAdmin = user?.role === "lead" || user?.role === "admin";
-  const [hours, setHours] = useState("36");
+  const [hours, setHours] = useLocalStorage("tl.digest.hours", "36");
   const [show, setShow] = useState<"all" | "multi" | "client" | "auto">("all");
   const { data, error, loading, reload } = useApi<DigestPage>(`/api/digest/clusters?hours=${hours}`, { interval: 120000 });
   const [refreshing, setRefreshing] = useState(false);
+  const [selected, setSelected] = useSelection();
 
   const clusters = useMemo(() => (data?.clusters ?? []).filter((c) => {
     if (activeWorkspace && show === "client") return c.impacts.some((i) => i.workspace_id === activeWorkspace.id);
@@ -83,7 +85,17 @@ export default function DigestPageView() {
               body={data.clusters.length ? "Pick All to see every threat." : canAdmin ? "Pull the feeds now, or wait for the scheduled ingestion." : "Feeds are pulled on a schedule; check back shortly."}
               action={!data.clusters.length && canAdmin ? <Button icon={<RefreshCw />} onClick={refresh} disabled={refreshing}>Refresh feeds</Button> : undefined} />
           ) : (
-            clusters.map((c) => <ClusterCard key={c.id} c={c} rank={data.clusters.indexOf(c) + 1} />)
+            <Workbench ids={clusters.map((c) => c.id)} selected={selected} onSelect={setSelected}
+              detailTitle={(id) => clusters.find((c) => c.id === id)?.title}
+              list={(current) => clusters.map((c) => (
+                <WorkbenchItem key={c.id} id={c.id} active={c.id === current} onSelect={setSelected}>
+                  <ClusterRow c={c} rank={data.clusters.indexOf(c) + 1} />
+                </WorkbenchItem>
+              ))}
+              detail={(id) => {
+                const c = clusters.find((x) => x.id === id)!;
+                return <ClusterCard key={c.id} c={c} rank={data.clusters.indexOf(c) + 1} defaultOpen />;
+              }} />
           )}
         </div>
       )}

@@ -142,11 +142,11 @@ export function Chip({ children, href, dot, icon, className, title, onRemove, mo
       <span className={clsx("min-w-0 truncate", mono && "font-mono text-[12px]")}>{children}</span>
       {onRemove && (
         <button type="button" onClick={onRemove} aria-label={`Remove ${typeof children === "string" ? children : ""}`}
-          className="-mr-1 ml-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#2E3440]">×</button>
+          className="-mr-1 ml-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#1F2937]">×</button>
       )}
     </>
   );
-  const cls = clsx("inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] font-medium whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)]", href && "hover:bg-[var(--g-100)] dark:hover:bg-[#2E3440]", className);
+  const cls = clsx("inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] font-medium whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)]", href && "hover:bg-[var(--g-100)] dark:hover:bg-[#1F2937]", className);
   const tip = title ?? (typeof children === "string" ? children : undefined);
   if (href) return <Link href={href} className={cls} title={tip}>{inner}</Link>;
   return <span className={cls} title={tip}>{inner}</span>;
@@ -154,7 +154,7 @@ export function Chip({ children, href, dot, icon, className, title, onRemove, mo
 
 export function AttackChip({ id, name, tactic, href }: { id: string; name?: string; tactic?: string; href?: string }) {
   const body = (
-    <span className="inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)] hover:bg-[var(--g-100)] dark:hover:bg-[#2E3440]">
+    <span className="inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)] hover:bg-[var(--g-100)] dark:hover:bg-[#1F2937]">
       <span className="shrink-0 font-mono text-[12px] font-semibold text-accent-text">{id}</span>
       {name && <span className="min-w-0 truncate">{name}</span>}
     </span>

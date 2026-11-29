@@ -43,9 +43,9 @@ export function BriefingBanner({ b, ingestAt }: { b: BriefingSummary; ingestAt?:
  * Cluster card
  * ---------------------------------------------------------------------------------------------------------------- */
 
-export function ClusterCard({ c, rank }: { c: DigestCluster; rank: number }) {
+export function ClusterCard({ c, rank, defaultOpen = false }: { c: DigestCluster; rank: number; defaultOpen?: boolean }) {
   const wsHref = useWsHref();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const ar = c.auto_research;
   const ready = ar && (ar.status === "in_review" || ar.status === "published");
   const startHref = (() => {
@@ -138,6 +138,29 @@ export function ClusterCard({ c, rank }: { c: DigestCluster; rank: number }) {
         </ol>
       )}
     </article>
+  );
+}
+
+/** Compact row for the workbench list rail. */
+export function ClusterRow({ c, rank }: { c: DigestCluster; rank: number }) {
+  return (
+    <span className="block min-w-0">
+      <span className="flex items-center gap-1.5">
+        <span className="text-caption font-semibold text-fg-muted tabular">#{rank}</span>
+        <Pill tone={c.source_count > 1 ? "accent" : "muted"} icon={<Layers />}>{c.source_count}</Pill>
+        {c.kev && <Badge tone="danger">KEV</Badge>}
+        {c.government.some((g) => g !== "CISA KEV") && <Badge tone="info"><Landmark className="size-3" />Gov</Badge>}
+        {c.auto_research && <Badge tone={c.auto_research.status === "in_review" || c.auto_research.status === "published" ? "success" : "accent"}>Draft ready</Badge>}
+        <span className="ml-auto shrink-0 text-caption text-fg-muted">{relative(c.newest)}</span>
+      </span>
+      <span className="mt-1 line-clamp-2 block text-[14px] font-semibold text-fg">{c.title}</span>
+      {(c.cves.length > 0 || c.impacts.length > 0) && (
+        <span className="mt-1 flex flex-wrap items-center gap-1 text-caption text-fg-muted">
+          {c.cves.slice(0, 2).map((x) => <span key={x} className="font-mono">{x}</span>)}
+          {c.impacts.map((i) => <span key={i.workspace_id} className="inline-flex items-center gap-1"><span className="size-2 rounded-[2px]" style={{ background: i.color }} />{i.name}</span>)}
+        </span>
+      )}
+    </span>
   );
 }
 

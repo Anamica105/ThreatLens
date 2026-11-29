@@ -174,6 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <div className="hidden flex-1 md:block" />
           <ButtonLink href={wsHref("/research/new")} variant="primary" icon={<Plus />} className="shrink-0 max-sm:hidden">New research</ButtonLink>
+          <ThemeToggle />
           <Notifications />
           <Tooltip content="Keyboard shortcuts and help">
             <button className="grid size-9 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-subtle" aria-label="Help" onClick={() => setShortcutsOpen(true)}>
@@ -279,6 +280,22 @@ export function Logo({ size = 24 }: { size?: number }) {
       <path d="M14 14l4.2 4.2" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
       <path d="M8.2 10.5h4.6" stroke="#C9C5EC" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
+  );
+}
+
+/** Light / SOC Dark switch in the top bar (the user menu still offers System). */
+function ThemeToggle() {
+  const { theme, setTheme } = useApp();
+  const [dark, setDark] = useState(true);
+  useEffect(() => setDark(document.documentElement.dataset.theme === "dark"), [theme]);
+  const label = dark ? "Switch to light mode" : "Switch to SOC dark mode";
+  return (
+    <Tooltip content={label}>
+      <button className="grid size-9 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-subtle" aria-label={label}
+        onClick={() => { setTheme(dark ? "light" : "dark"); setDark(!dark); }}>
+        {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
+      </button>
+    </Tooltip>
   );
 }
 

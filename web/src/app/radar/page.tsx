@@ -3,7 +3,8 @@
 import { Radar as RadarIcon, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "@/components/providers";
-import { ClientHuntDrawer, RadarFilterBar, RadarSummary, ThreatCard } from "@/components/radar/radar";
+import { ClientHuntDrawer, RadarFilterBar, RadarSummary, ThreatCard, ThreatRow } from "@/components/radar/radar";
+import { Workbench, WorkbenchItem, useSelection } from "@/components/ui/workbench";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { Page, PageHeader } from "@/components/ui/layout";
@@ -26,6 +27,7 @@ export default function ThreatRadarPage() {
   const { data, error, loading, reload } = useApi<RadarResponse>("/api/radar");
   const [filters, setFilters] = useState<RadarFilters>({ ws, exposure: "exposed", readiness: "any", exploitation: "any" });
   const [open, setOpen] = useState<{ threat: string; ws: string } | null>(null);
+  const [selected, setSelected] = useSelection();
 
   // Follow the global workspace switcher.
   useEffect(() => setFilters((f) => ({ ...f, ws })), [ws]);
@@ -59,7 +61,17 @@ export default function ThreatRadarPage() {
               body="Widen exposure to All, or pick another client or readiness state."
               action={<Button onClick={() => setFilters({ ws: "all", exposure: "all", readiness: "any", exploitation: "any" })}>Clear filters</Button>} />
           ) : (
-            threats.map((t) => <ThreatCard key={t.id} threat={t} filters={filters} onOpen={(threat, w) => setOpen({ threat, ws: w })} />)
+            <Workbench ids={threats.map((t) => t.id)} selected={selected} onSelect={setSelected}
+              detailTitle={(id) => threats.find((t) => t.id === id)?.title}
+              list={(current) => threats.map((t) => (
+                <WorkbenchItem key={t.id} id={t.id} active={t.id === current} onSelect={setSelected}>
+                  <ThreatRow threat={t} filters={filters} />
+                </WorkbenchItem>
+              ))}
+              detail={(id) => {
+                const t = threats.find((x) => x.id === id)!;
+                return <ThreatCard key={t.id} threat={t} filters={filters} onOpen={(threat, w) => setOpen({ threat, ws: w })} />;
+              }} />
           )}
         </div>
       )}

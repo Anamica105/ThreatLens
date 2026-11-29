@@ -395,3 +395,24 @@ function QueryPreview({ mapping }: { mapping: ClientThreatMapping }) {
     </div>
   );
 }
+
+/** Compact row for the workbench list rail. */
+export function ThreatRow({ threat, filters }: { threat: RadarThreat; filters: RadarFilters }) {
+  const ms = visibleMappings(threat, filters);
+  const exposed = ms.filter((m) => m.exposure.status === "exposed").length;
+  const blind = ms.filter((m) => m.exposure.status === "exposed" && m.readiness.status === "blind_spot").length;
+  return (
+    <span className="block min-w-0">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <SeverityBadge severity={threat.severity} />
+        {threat.exploitation_status.map((e) => <Badge key={e} tone={EXPLOITATION[e].tone}>{EXPLOITATION[e].label}</Badge>)}
+      </span>
+      <span className="mt-1 line-clamp-2 block text-[14px] font-semibold text-fg">{threat.title}</span>
+      <span className="mt-1 flex flex-wrap items-center gap-x-2 text-caption text-fg-muted">
+        <span className="font-mono">{threat.cves.join(", ")}</span>
+        {exposed > 0 && <span className="text-danger">{exposed} exposed</span>}
+        {blind > 0 && <span className="text-warning">{blind} blind spot{blind > 1 ? "s" : ""}</span>}
+      </span>
+    </span>
+  );
+}
