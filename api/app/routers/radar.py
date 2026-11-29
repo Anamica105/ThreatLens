@@ -172,3 +172,47 @@ def clear_environment(wid: str, db: Session = Depends(get_db), user: User = Depe
         raise HTTPException(404, "Workspace not found")
     w.environment = None
     db.commit()
+
+
+# ------------------------------------------------------------------ Attack Lab
+
+
+@router.get("/attack-lab")
+def attack_lab_list():
+    from .. import attack_lab
+
+    return {"stages": [{"id": k, "label": v} for k, v in attack_lab.STAGES], "entries": [attack_lab.summary(e) for e in attack_lab.ENTRIES]}
+
+
+@router.get("/attack-lab/{slug}")
+def attack_lab_entry(slug: str, db: Session = Depends(get_db)):
+    from .. import attack_lab
+    from ..models import ActiveThreat
+
+    e = attack_lab.BY_SLUG.get(slug)
+    if e is None:
+        raise HTTPException(404, "Attack Lab entry not found")
+    tid = attack_lab.to_active_threat(e)["id"]
+    return {**attack_lab.detail(e), "radar_threat_id": tid if db.get(ActiveThreat, tid) else None}
+
+
+@router.post("/attack-lab/{slug}/operationalize")
+def attack_lab_operationalize(slug: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Add (or refresh) the entry as an active threat on Threat Radar, scored for every client's sector."""
+    from .. import attack_lab
+    from ..models import ActiveThreat
+
+    e = attack_lab.BY_SLUG.get(slug)
+    if e is None:
+        raise HTTPException(404, "Attack Lab entry not found")
+    t = attack_lab.to_active_threat(e)
+    row = db.get(ActiveThreat, t["id"])
+    now = datetime.now(timezone.utc)
+    if row is None:
+        row = ActiveThreat(id=t["id"], first_seen=now)
+        db.add(row)
+    for k in ("title", "cves", "severity", "exploitation_status", "affected_technologies", "detail"):
+        setattr(row, k, t[k])
+    row.active, row.updated_at = True, now
+    db.commit()
+    return {"threat_id": row.id, "created_by": user.id}

@@ -32,6 +32,13 @@ export default function ThreatRadarPage() {
   // Follow the global workspace switcher.
   useEffect(() => setFilters((f) => ({ ...f, ws })), [ws]);
 
+  // A link to a specific threat (?item=, e.g. from Attack Lab) must show it even if the current filters would hide it.
+  useEffect(() => {
+    const t = data?.threats.find((x) => x.id === selected);
+    if (t && !threatVisible(t, filters)) setFilters({ ws: "all", exposure: "all", readiness: "any", exploitation: "any" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, selected]);
+
   const threats = useMemo(() => (data?.threats ?? []).filter((t) => threatVisible(t, filters)), [data, filters]);
   const openThreat = data?.threats.find((t) => t.id === open?.threat) ?? null;
   const openMapping = openThreat?.mappings.find((m) => m.workspace_id === open?.ws) ?? null;

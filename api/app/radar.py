@@ -42,6 +42,11 @@ TECHNOLOGIES: dict[str, dict] = {
     "mitel-micollab": {"label": "Mitel MiCollab", "keywords": ["micollab", "mitel"]},
     "ms-outlook": {"label": "Microsoft Outlook", "keywords": ["outlook", "microsoft 365 apps", "m365 apps", "office 365"]},
     "barracuda-esg": {"label": "Barracuda Email Security Gateway", "keywords": ["barracuda"]},
+    "ms-windows": {"label": "Microsoft Windows endpoints", "keywords": ["windows"]},
+    "php": {"label": "PHP runtime", "keywords": ["php"]},
+    "vpn": {"label": "Remote-access VPN", "keywords": ["vpn"]},
+    "android": {"label": "Android devices", "keywords": ["android"]},
+    "mobile-banking": {"label": "Mobile banking app", "keywords": ["mobile banking"]},
 }
 
 LOG_CATEGORIES: dict[str, str] = {
@@ -55,6 +60,8 @@ LOG_CATEGORIES: dict[str, str] = {
     "email_trace": "Email message trace",
     "windows_security": "Windows Security event log",
     "linux_process": "Linux process auditing (auditd / EDR)",
+    "proxy": "Web proxy / secure web gateway",
+    "mobile_mdm": "Mobile device management / MTD",
 }
 
 EXPOSURE_ORDER = {"exposed": 0, "unverified": 1, "not_applicable": 2}

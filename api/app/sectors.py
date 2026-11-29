@@ -195,6 +195,8 @@ PLACEHOLDERS: dict[str, dict[str, str]] = {
     "email_trace": {"spl": "index=<your_email_index>", "kql": "EmailEvents", "aql": "<your_email_log_source>"},
     "windows_security": {"spl": "index=<your_wineventlog_index>", "kql": "SecurityEvent", "aql": "<your_windows_log_source>"},
     "linux_process": {"spl": "index=<your_linux_index>", "kql": "Syslog", "aql": "<your_linux_log_source>"},
+    "proxy": {"spl": "index=<your_proxy_index>", "kql": "<YourProxyTable>", "aql": "<your_proxy_log_source>"},
+    "mobile_mdm": {"spl": "index=<your_mdm_index>", "kql": "<YourMdmTable>", "aql": "<your_mdm_log_source>"},
 }
 
 INDUSTRY_TO_SECTOR = [

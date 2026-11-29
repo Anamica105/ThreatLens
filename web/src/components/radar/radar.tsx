@@ -125,8 +125,8 @@ export function ThreatCard({ threat, filters, onOpen }:
       <section className="border-b border-line px-4 py-3.5" aria-label="What it impacts">
         <p className="text-body-sm text-fg-strong">{threat.blast_radius_summary}</p>
         <div className="mt-3 grid gap-4 md:grid-cols-3">
-          <ImpactCol icon={<Server />} label="Affected versions">
-            <ul className="space-y-0.5">{threat.affected_versions.map((v) => <li key={v}>{v}</li>)}</ul>
+          <ImpactCol icon={<Server />} label={threat.affected_versions.length ? "Affected versions" : "Affected technology"}>
+            <ul className="space-y-0.5">{(threat.affected_versions.length ? threat.affected_versions : threat.affected_technologies.map((t) => t.label)).map((v) => <li key={v}>{v}</li>)}</ul>
           </ImpactCol>
           <ImpactCol icon={<Crosshair />} label="Attacker capability">
             <div className="font-semibold text-fg">{threat.attacker_capability}</div>
