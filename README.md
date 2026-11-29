@@ -52,7 +52,7 @@ flowchart LR
 | Stage | What happens | Problem it removes |
 |---|---|---|
 | **1 · Intake** | Parses the seed into entities (CVEs, actors, malware, keywords) and applies the run's settings: depth, look-back window, target workspaces and platforms, TLP. | No more guessing where to start or how to search. |
-| **2 · Source discovery** | Collects candidates from seed URLs, **19 allow-listed vendor and government feeds** (Microsoft, Mandiant, Unit 42, Talos, CrowdStrike, CISA, NCSC and others) and, optionally, Brave web search. Candidates are ranked by relevance and publisher reliability (Admiralty A to F), and syndicated copies are removed. | Finds the authoritative reporting without anyone opening 20 tabs. |
+| **2 · Source discovery** | Collects candidates from seed URLs, **19 allow-listed vendor and government publishers** (Microsoft, Mandiant, Unit 42, Talos, CrowdStrike, CISA, NCSC and others) and, optionally, Brave web search. Candidates are ranked by relevance and publisher reliability (Admiralty A to F), and syndicated copies are removed. Some publishers refuse automated requests from some networks; the run logs a feed that does not answer and carries on with the rest. | Finds the authoritative reporting without anyone opening 20 tabs. |
 | **3 · Per-article extraction** | Fetches each article (httpx + trafilatura, with headless Chromium for JavaScript-heavy pages) and extracts claims, behaviours and indicators, each with a quote. Private and internal addresses are blocked, so the fetcher can't be used for SSRF. | Reads the sources for you and keeps the evidence. |
 | **4 · Synthesis** | Merges the per-article notes into one record: executive summary, impact, actors, malware, vulnerabilities, industries, attack path, recommendations (immediate, short term, strategic). Claims that disagree between sources are flagged. | One coherent story instead of 10 overlapping blog posts. |
 | **5 · ATT&CK mapping** | Maps each procedure to a technique and tactic with an evidence quote, validated against the ATT&CK catalogue (bundled subset, or the full Enterprise matrix via **Settings → System → Sync now**). | Consistent, checkable TTP mapping. |
@@ -125,7 +125,7 @@ Every morning ThreatLens emails a digest of the threats that emerged overnight. 
 
 ```mermaid
 flowchart LR
-    A[06:30 UTC scheduler] --> B[Pull 19 vendor and<br/>government feeds]
+    A[06:30 UTC scheduler] --> B[Pull vendor and<br/>government feeds]
     B --> C[Keep last 36 h,<br/>tag CVEs / actors / malware]
     C --> D[Cluster articles<br/>about the same threat]
     D --> E[Rank and skip<br/>already-sent threats]

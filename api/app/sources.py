@@ -31,7 +31,7 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ThreatLens/1.0 (+internal threat
 # Admiralty reliability defaults per publisher (A = completely reliable ... F = cannot be judged).
 VENDORS: list[dict] = [
     {"id": "microsoft", "name": "Microsoft Threat Intelligence", "domains": ["microsoft.com"], "feed": "https://www.microsoft.com/en-us/security/blog/feed/", "reliability": "B"},
-    {"id": "mandiant", "name": "Google Threat Intelligence / Mandiant", "domains": ["cloud.google.com", "mandiant.com"], "feed": "https://cloud.google.com/blog/topics/threat-intelligence/rss/", "reliability": "B"},
+    {"id": "mandiant", "name": "Google Threat Intelligence / Mandiant", "domains": ["cloud.google.com", "mandiant.com"], "feed": "https://cloudblog.withgoogle.com/topics/threat-intelligence/rss/", "reliability": "B"},
     {"id": "unit42", "name": "Palo Alto Unit 42", "domains": ["unit42.paloaltonetworks.com"], "feed": "https://unit42.paloaltonetworks.com/feed/", "reliability": "B"},
     {"id": "talos", "name": "Cisco Talos", "domains": ["talosintelligence.com"], "feed": "https://blog.talosintelligence.com/rss/", "reliability": "B"},
     {"id": "crowdstrike", "name": "CrowdStrike", "domains": ["crowdstrike.com"], "feed": "https://www.crowdstrike.com/en-us/blog/feed", "reliability": "B"},
@@ -44,12 +44,24 @@ VENDORS: list[dict] = [
     {"id": "proofpoint", "name": "Proofpoint", "domains": ["proofpoint.com"], "feed": "https://www.proofpoint.com/us/threat-insight-blog.xml", "reliability": "B"},
     {"id": "huntress", "name": "Huntress", "domains": ["huntress.com"], "feed": "https://www.huntress.com/blog/rss.xml", "reliability": "B"},
     {"id": "rapid7", "name": "Rapid7", "domains": ["rapid7.com"], "feed": "https://www.rapid7.com/blog/rss/", "reliability": "B"},
-    {"id": "eyesecurity", "name": "Eye Security", "domains": ["eye.security"], "feed": "https://research.eye.security/rss/", "reliability": "B"},
+    {"id": "eyesecurity", "name": "Eye Security", "domains": ["eye.security"], "feed": "https://research.eye.security/feed/", "reliability": "B"},
     {"id": "cisa", "name": "CISA", "domains": ["cisa.gov"], "feed": "https://www.cisa.gov/cybersecurity-advisories/all.xml", "reliability": "A"},
     {"id": "ncsc", "name": "NCSC (UK)", "domains": ["ncsc.gov.uk"], "feed": "https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml", "reliability": "A"},
-    {"id": "certeu", "name": "CERT-EU", "domains": ["cert.europa.eu"], "feed": "", "reliability": "A"},
+    {"id": "certeu", "name": "CERT-EU", "domains": ["cert.europa.eu"], "feed": "https://cert.europa.eu/publications/threat-intelligence-rss", "reliability": "A"},
     {"id": "dfirreport", "name": "The DFIR Report", "domains": ["thedfirreport.com"], "feed": "https://thedfirreport.com/feed/", "reliability": "B"},
 ]
+
+
+def _us_date(s: str):
+    """CrowdStrike dates its items 'Nov 24, 2026 00:00:00-0800', which feedparser cannot read."""
+    try:
+        return datetime.strptime(s.strip(), "%b %d, %Y %H:%M:%S%z").astimezone(timezone.utc).timetuple()
+    except ValueError:
+        return None
+
+
+feedparser.registerDateHandler(_us_date)
+
 DEPTH_SOURCES = {"quick": 5, "standard": 10, "deep": 15}
 
 
@@ -89,7 +101,10 @@ def pull_feeds(vendors: list[dict]) -> list[tuple[dict, object, Exception | None
             with guarded_client(12) as client:
                 r, _ = guarded_get(client, v["feed"])
                 r.raise_for_status()
-                return v, feedparser.parse(r.content), None
+                feed = feedparser.parse(r.content)
+                if not feed.entries and feed.bozo:  # e.g. a moved feed answering 200 with an HTML page
+                    raise ValueError("not a feed")
+                return v, feed, None
         except Exception as e:  # noqa: BLE001 - one bad feed must not stop discovery
             return v, None, e
 
