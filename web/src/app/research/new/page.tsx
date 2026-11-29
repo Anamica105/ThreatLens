@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { Check, Info, Mail } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useWsHref } from "@/components/providers";
 import { Chip } from "@/components/ui/badges";
@@ -58,10 +58,13 @@ export default function NewResearch() {
   const router = useRouter();
   const wsHref = useWsHref();
   const toast = useToast();
-  const [seed, setSeed] = useState("");
+  // Threat Radar's "Launch full research run" pre-seeds the threat and client context: ?seed=…&targets=<ws>&from=radar
+  const params = useSearchParams();
+  const fromRadar = params.get("from") === "radar";
+  const [seed, setSeed] = useState(() => params.get("seed") ?? "");
   const [removed, setRemoved] = useState<string[]>([]);
   const [seedUrls, setSeedUrls] = useState<string[]>([]);
-  const [wsIds, setWsIds] = useState<string[]>([]);
+  const [wsIds, setWsIds] = useState<string[]>(() => params.getAll("targets"));
   const [platforms, setPlatforms] = useState<string[]>([]);
   const [touchedPlatforms, setTouchedPlatforms] = useState(false);
   const [vendors, setVendors] = useState<string[] | null>(null);
@@ -154,6 +157,11 @@ export default function NewResearch() {
         description="Turn a threat headline into a configured run. The pipeline collects sources, reads them and builds a draft report."
         actions={<ButtonLink href={wsHref("/research/intake")} icon={<Mail />}>Import email</ButtonLink>} />
       <div className="max-w-form space-y-8">
+        {fromRadar && (
+          <Alert tone="info" title="Pre-filled from Threat Radar">
+            The seed carries the threat and the client&apos;s matched technology, telemetry and gaps. Review it, then start the run.
+          </Alert>
+        )}
         {Object.keys(errors).length > 0 && (
           <div ref={summaryRef} tabIndex={-1}>
             <Alert tone="danger" title="Fix these before starting">
