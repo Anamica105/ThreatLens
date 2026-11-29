@@ -21,7 +21,7 @@ from ..exports import context as export_ctx
 from ..exports import render
 from ..models import ActivityEvent, ExportLog, Query, Research, ResearchVersion, Result, Run, RunLog, User, Workspace
 from ..pipeline import runner
-from ..records import (backfill_provenance, log_activity, new_research_id, refresh_coverage_gaps, save_record, sort_sids,
+from ..records import (backfill_provenance, log_activity, new_research_id, refresh_applicability, refresh_coverage_gaps, save_record, sort_sids,
                        tactic_rail)
 
 router = APIRouter(prefix="/api/research", tags=["research"])
@@ -361,7 +361,8 @@ def get_research(rid: str, db: Session = Depends(get_db), ws: str | None = None)
     return {
         **research_summary(r, results, users, ws),
         # Records saved before queries/opportunities carried a source trail get it filled in on read.
-        "record": refresh_coverage_gaps(db, backfill_provenance(copy.deepcopy(r.record or {})), r.workspace_ids or []), "seed": r.seed,
+        "record": refresh_applicability(db, refresh_coverage_gaps(db, backfill_provenance(copy.deepcopy(r.record or {})), r.workspace_ids or [])),
+        "seed": r.seed,
         "reviewed_by": user_dict(users.get(r.reviewed_by)),
         "results": [{"workspace_id": x.workspace_id, "status": x.status, "summary": x.summary, "hunt_window": x.hunt_window,
                      "queries_run": x.queries_run, "analyst": user_dict(users.get(x.analyst_id)), "updated_at": iso(x.updated_at)} for x in results],

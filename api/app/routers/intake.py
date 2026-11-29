@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import detection, intake
+from ..config import get_settings
 from ..db import get_db
 from ..deps import current_user
 from ..models import User, Workspace
@@ -113,8 +114,13 @@ async def upload_email(request: Request, create: bool = True, workspace_id: str 
     return _ingest(db, raw, "upload", user, create, workspace_id)
 
 
+def _webhook_secret() -> str:
+    """Process environment first, then api/.env (which pydantic-settings reads without exporting it)."""
+    return os.environ.get("INTAKE_WEBHOOK_SECRET") or get_settings().intake_webhook_secret
+
+
 def _secret_ok(request: Request) -> None:
-    secret = os.environ.get("INTAKE_WEBHOOK_SECRET", "")
+    secret = _webhook_secret()
     if not secret:
         raise HTTPException(503, "Inbound email is not configured (set INTAKE_WEBHOOK_SECRET on the API host)")
     given = request.headers.get("x-intake-secret", "")
@@ -182,7 +188,7 @@ class RoutingIn(BaseModel):
 
 @router.get("/routing", dependencies=[Depends(current_user)])
 def get_routing(db: Session = Depends(get_db)):
-    return intake.get_routing(db) | {"webhook_configured": bool(os.environ.get("INTAKE_WEBHOOK_SECRET"))}
+    return intake.get_routing(db) | {"webhook_configured": bool(_webhook_secret())}
 
 
 @router.put("/routing")

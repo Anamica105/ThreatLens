@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     smtp_from: str = "ThreatLens <threatlens@localhost>"
     smtp_starttls: bool = True  # ignored on port 465, which uses implicit TLS
 
+    # Shared secret for the inbound-email webhook (POST /api/intake/inbound). Empty = webhook off.
+    intake_webhook_secret: str = ""
+
     # Auth (spec section 12: SSO via OIDC).
     #   dev    - trust the `X-User` header sent by the web app's user switcher (falls back to the first user). Local only.
     #   header - trust only `auth_header` (an email set by an OIDC-validating reverse proxy such as oauth2-proxy),

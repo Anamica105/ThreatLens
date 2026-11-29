@@ -8,7 +8,7 @@ lets every library show "Seen in research".
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -38,9 +38,26 @@ class Workspace(Base):
     field_mappings: Mapped[dict] = mapped_column(JSON, default=dict)
     log_sources: Mapped[list] = mapped_column(JSON, default=list)
     products: Mapped[list] = mapped_column(JSON, default=list)  # technology in scope, drives applicability
+    # Threat Radar inventory: {"inventory_complete": bool, "tech_stack": [...], "log_sources": [...]} (see app/radar.py).
+    environment: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     branding: Mapped[dict] = mapped_column(JSON, default=dict)
     default_tlp: Mapped[str] = mapped_column(String(20), default="AMBER")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ActiveThreat(Base):
+    """A threat on the Threat Radar. Client mappings are computed per request (app/radar.py), never stored."""
+    __tablename__ = "active_threat"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    cves: Mapped[list] = mapped_column(JSON, default=list)
+    severity: Mapped[str] = mapped_column(String(20), default="high")
+    exploitation_status: Mapped[list] = mapped_column(JSON, default=list)  # cisa_kev, zero_day, active_exploit
+    affected_technologies: Mapped[list] = mapped_column(JSON, default=list)  # normalized tags, e.g. vmware-vcenter
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)  # impact, attack vectors, telemetry, query templates
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Research(Base):

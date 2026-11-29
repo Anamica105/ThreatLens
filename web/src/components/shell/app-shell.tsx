@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import {
   Bell, Bug, CircleHelp, Code, Download, Fingerprint, LayoutDashboard, Menu as MenuIcon, Moon, Pin, PinOff,
-  Plus, Search, Settings, Sun, SunMoon, UserRoundSearch, Files, Keyboard, UserCog, X,
+  Plus, Radar, Search, Settings, Sun, SunMoon, UserRoundSearch, Files, Keyboard, UserCog, X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -21,6 +21,7 @@ import { threadHref, type NotificationsResponse } from "../research/comments/mod
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, key: "d" },
+  { href: "/radar", label: "Threat Radar", icon: Radar, key: "t" },
   { href: "/research", label: "Research", icon: Files, key: "r" },
   { group: "Libraries" },
   { href: "/library/actors", label: "Threat actors", icon: UserRoundSearch, key: "a" },
@@ -341,7 +342,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
     [<Kbd key="s">/</Kbd>, "Search"],
     [<span key="k" className="flex gap-1"><Kbd>Ctrl</Kbd><Kbd>K</Kbd></span>, "Command palette (switch workspace, actions)"],
     [<Kbd key="n">n</Kbd>, "New research"],
-    [<span key="g" className="flex gap-1"><Kbd>g</Kbd><Kbd>d</Kbd></span>, "Go to Dashboard (r Research, a Actors, m Malware, q Queries, i IoCs, e Exports)"],
+    [<span key="g" className="flex gap-1"><Kbd>g</Kbd><Kbd>d</Kbd></span>, "Go to Dashboard (t Threat Radar, r Research, a Actors, m Malware, q Queries, i IoCs, e Exports)"],
     [<span key="1" className="flex gap-1"><Kbd>1</Kbd>–<Kbd>8</Kbd></span>, "Switch tab on Research details"],
     [<Kbd key="c">c</Kbd>, "Copy the focused query or IoC"],
     [<Kbd key="q">?</Kbd>, "Show this dialog"],
