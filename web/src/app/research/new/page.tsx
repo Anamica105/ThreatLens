@@ -77,9 +77,11 @@ export default function NewResearch() {
   // Threat Radar's "Launch full research run" pre-seeds the threat and client context: ?seed=…&targets=<ws>&from=radar
   const params = useSearchParams();
   const fromRadar = params.get("from") === "radar";
+  const fromDigest = params.get("from") === "digest";
   const [seed, setSeed] = useState(() => params.get("seed") ?? "");
   const [removed, setRemoved] = useState<string[]>([]);
-  const [seedUrls, setSeedUrls] = useState<string[]>([]);
+  // Digest "Start research" passes every cluster source as ?url=…; they become S1..SN in Source discovery.
+  const [seedUrls, setSeedUrls] = useState<string[]>(() => params.getAll("url"));
   const [wsIds, setWsIds] = useState<string[]>(() => params.getAll("targets"));
   const [platforms, setPlatforms] = useState<string[]>([]);
   const [touchedPlatforms, setTouchedPlatforms] = useState(false);
@@ -177,6 +179,11 @@ export default function NewResearch() {
         description="Turn a threat headline into a configured run. The pipeline collects sources, reads them and builds a draft report."
         actions={<ButtonLink href={wsHref("/research/intake")} icon={<Mail />}>Import email</ButtonLink>} />
       <div className="max-w-form space-y-8">
+        {fromDigest && (
+          <Alert tone="info" title="Pre-filled from the Digest">
+            All {seedUrls.length} source{seedUrls.length === 1 ? "" : "s"} of the cluster are seed URLs, so Source discovery keeps every one of them (S1–S{seedUrls.length}).
+          </Alert>
+        )}
         {fromRadar && (
           <Alert tone="info" title="Pre-filled from Threat Radar">
             The seed carries the threat and the client&apos;s matched technology, telemetry and gaps. Review it, then start the run.

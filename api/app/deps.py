@@ -128,4 +128,6 @@ def research_summary(r: Research, results: list[Result], users: dict[str, User],
         "created_at": iso(r.created_at), "updated_at": iso(r.updated_at), "published_at": iso(r.published_at),
         "author": user_dict(users.get(r.created_by)), "rail": tactic_rail(rec), "version": r.version,
         "summary": (rec.get("executive_summary") or "")[:280],
+        "auto_research": ({k: rec["auto_research"].get(k) for k in ("rule_name", "at", "reasons", "source_count")}
+                          if rec.get("auto_research") else None),
     }

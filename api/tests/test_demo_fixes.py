@@ -49,7 +49,7 @@ def test_html_page_is_not_a_feed(monkeypatch):
     resp = SimpleNamespace(content=b"<!doctype html><html><body><p>Blog</body></html>", raise_for_status=lambda: None)
     monkeypatch.setattr(sources, "guarded_get", lambda client, url: (resp, url))
     (_, feed, err), = sources.pull_feeds([{"id": "x", "feed": "https://x.example/rss"}])
-    assert feed is None and isinstance(err, ValueError)
+    assert feed is None and err.kind == "not_a_feed"  # feeds.FeedFailure, classified
 
 
 def test_webhook_secret_comes_from_settings(monkeypatch):

@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import Link from "next/link";
 import {
-  Activity, BadgeCheck, BookOpenText, Bug, CircleCheck, CircleHelp, CircleMinus, Clock, Code, Flag, OctagonAlert, Route,
+  Activity, BadgeCheck, BookOpenText, Bug, CircleCheck, CircleHelp, CircleMinus, Clock, Code, Flag, MoonStar, OctagonAlert, Route,
   ScanSearch, ShieldCheck, TriangleAlert, UserRoundSearch,
 } from "lucide-react";
 import { CLASSIFICATION, CREDIBILITY, QUERY_STATUS, RELIABILITY, RESEARCH_STATUS, RESULT_STATUS, SEVERITY, TLP_SQUARE, VERDICT, type Tone } from "@/lib/constants";
@@ -229,4 +229,14 @@ export function GeneratedBadge({ state }: { state?: string }) {
   if (!state || state === "approved") return null;
   if (state === "edited") return <Badge tone="neutral">Edited</Badge>;
   return <Badge tone="info">Generated — review before publishing</Badge>;
+}
+
+/** "Auto-Researched Overnight": the record came from a scheduled auto-research rule and still needs a reviewer. */
+export function AutoResearchBadge({ at, rule }: { at?: string | null; rule?: string | null }) {
+  const when = at ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+  return (
+    <Pill tone="accent" icon={<MoonStar />} title={`Started by the overnight rule “${rule ?? ""}”${when ? ` at ${when}` : ""}. Not published until a reviewer publishes it.`}>
+      Auto-Researched Overnight
+    </Pill>
+  );
 }

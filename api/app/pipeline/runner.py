@@ -174,9 +174,17 @@ def budget_limits(depth: str | None) -> dict:
     return {"max_minutes": float(b.get("max_minutes", 10)), "max_tokens": int(b.get("max_tokens", 600_000))}
 
 
-def budget_state(depth: str | None, elapsed_s: float, tokens: int, warn_pct: float | None = None) -> dict:
-    """Budget meter: percentages of the per-depth limits and ok | warning (>= warn_pct) | over (>= 100 %)."""
+def budget_state(depth: str | None, elapsed_s: float, tokens: int, warn_pct: float | None = None,
+                 override: dict | None = None) -> dict:
+    """Budget meter: percentages of the per-depth limits and ok | warning (>= warn_pct) | over (>= 100 %).
+    `override` (from the run config, e.g. an overnight auto-run rule) can lower max_tokens / max_minutes and force
+    enforcement for that run only."""
     lim = budget_limits(depth)
+    override = override or {}
+    if override.get("max_tokens"):
+        lim["max_tokens"] = int(override["max_tokens"])
+    if override.get("max_minutes"):
+        lim["max_minutes"] = float(override["max_minutes"])
     warn_pct = get_settings().budget_warn_pct if warn_pct is None else warn_pct
     minutes = elapsed_s / 60.0
     pct_time = round(100.0 * minutes / lim["max_minutes"], 1) if lim["max_minutes"] > 0 else 0.0
@@ -185,11 +193,13 @@ def budget_state(depth: str | None, elapsed_s: float, tokens: int, warn_pct: flo
     state = "over" if worst >= 100.0 else "warning" if worst >= warn_pct else "ok"
     return {"depth": depth or "standard", "max_minutes": lim["max_minutes"], "max_tokens": lim["max_tokens"],
             "elapsed_minutes": round(minutes, 2), "tokens": int(tokens or 0), "pct_time": pct_time, "pct_tokens": pct_tokens,
-            "state": state, "enforced": get_settings().budget_enforce}
+            "state": state, "enforced": get_settings().budget_enforce or bool(override.get("enforce_budget"))}
 
 
 def run_budget(run: Run, at: datetime | None = None) -> dict:
-    b = budget_state((run.config or {}).get("depth"), elapsed_seconds(run, at), run.cost_tokens or 0)
+    cfg = run.config or {}
+    b = budget_state(cfg.get("depth"), elapsed_seconds(run, at), run.cost_tokens or 0,
+                     override={k: cfg[k] for k in ("max_tokens", "max_minutes", "enforce_budget") if cfg.get(k)})
     mark = (run.stage_status or {}).get(BUDGET_KEY) or {}
     b["flagged"] = mark.get("state")  # worst state reached and logged during execution, if any
     b["stopped"] = bool(mark.get("stopped"))
@@ -210,7 +220,8 @@ def _check_budget(run_id: str, stage: str, final: bool = False) -> bool:
             rank = {"ok": 0, "warning": 1, "over": 2}
             detail = (f"{b['elapsed_minutes']:.1f}/{b['max_minutes']:g} min ({b['pct_time']:.0f}%), "
                       f"{b['tokens']:,}/{b['max_tokens']:,} tokens ({b['pct_tokens']:.0f}%)")
-            stop = b["state"] == "over" and get_settings().budget_enforce and not mark.get("override") and not final
+            enforced = b["enforced"]
+            stop = b["state"] == "over" and enforced and not mark.get("override") and not final
             if rank[b["state"]] > rank.get(mark.get("state", "ok"), 0):
                 if b["state"] == "warning":
                     msg = f"Run budget at {max(b['pct_time'], b['pct_tokens']):.0f}% ({b['depth']} depth): {detail}"
@@ -218,7 +229,7 @@ def _check_budget(run_id: str, stage: str, final: bool = False) -> bool:
                     log.warning("run %s: %s", run_id, msg)
                 else:
                     msg = (f"Run over budget ({b['depth']} depth): {detail}. "
-                           + ("Stopping: budget enforcement is on." if stop else ("The run continues (budget is not enforced)." if not get_settings().budget_enforce else "The run continues (retry override).") if not final else ""))
+                           + ("Stopping: budget enforcement is on." if stop else ("The run continues (budget is not enforced)." if not enforced else "The run continues (retry override).") if not final else ""))
                     db.add(RunLog(run_id=run_id, stage=stage, level="error", message=msg))
                     log.error("run %s: %s", run_id, msg)
                 mark.update(state=b["state"], at=now().isoformat(), stage=stage)

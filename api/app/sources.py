@@ -14,7 +14,6 @@ import ipaddress
 import logging
 import re
 import socket
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse, urlunparse
 
@@ -39,13 +38,22 @@ VENDORS: list[dict] = [
     {"id": "checkpoint", "name": "Check Point Research", "domains": ["research.checkpoint.com"], "feed": "https://research.checkpoint.com/feed/", "reliability": "B"},
     {"id": "securelist", "name": "Kaspersky Securelist", "domains": ["securelist.com"], "feed": "https://securelist.com/feed/", "reliability": "B"},
     {"id": "eset", "name": "ESET Research", "domains": ["welivesecurity.com"], "feed": "https://www.welivesecurity.com/en/rss/feed/", "reliability": "B"},
-    {"id": "sophos", "name": "Sophos X-Ops", "domains": ["news.sophos.com"], "feed": "https://news.sophos.com/en-us/category/threat-research/feed/", "reliability": "B"},
-    {"id": "trendmicro", "name": "Trend Micro Research", "domains": ["trendmicro.com"], "feed": "https://feeds.trendmicro.com/TrendMicroResearch", "reliability": "B"},
+    {"id": "sophos", "name": "Sophos X-Ops", "domains": ["news.sophos.com"], "feed": "https://news.sophos.com/en-us/category/threat-research/feed/",
+     "feed_fallbacks": ["https://news.sophos.com/en-us/feed/"], "reliability": "B"},
+    {"id": "trendmicro", "name": "Trend Micro Research", "domains": ["trendmicro.com"], "feed": "https://feeds.trendmicro.com/TrendMicroResearch",
+     "feed_fallbacks": ["https://www.trendmicro.com/en_us/research.html/rss", "https://newsroom.trendmicro.com/news-releases?pagetemplate=rss"],
+     "reliability": "B"},
     {"id": "proofpoint", "name": "Proofpoint", "domains": ["proofpoint.com"], "feed": "https://www.proofpoint.com/us/threat-insight-blog.xml", "reliability": "B"},
     {"id": "huntress", "name": "Huntress", "domains": ["huntress.com"], "feed": "https://www.huntress.com/blog/rss.xml", "reliability": "B"},
     {"id": "rapid7", "name": "Rapid7", "domains": ["rapid7.com"], "feed": "https://www.rapid7.com/blog/rss/", "reliability": "B"},
     {"id": "eyesecurity", "name": "Eye Security", "domains": ["eye.security"], "feed": "https://research.eye.security/feed/", "reliability": "B"},
-    {"id": "cisa", "name": "CISA", "domains": ["cisa.gov"], "feed": "https://www.cisa.gov/cybersecurity-advisories/all.xml", "reliability": "A"},
+    {"id": "cisa", "name": "CISA", "domains": ["cisa.gov"], "feed": "https://www.cisa.gov/cybersecurity-advisories/all.xml",
+     "feed_fallbacks": ["https://www.cisa.gov/cybersecurity-advisories/alerts.xml", "https://www.cisa.gov/news.xml"], "reliability": "A"},
+    # KEV additions as feed entries (app/feeds.kev_to_feed). The JSON endpoint is served separately from the advisory pages.
+    {"id": "cisa_kev", "name": "CISA KEV", "domains": ["nvd.nist.gov"], "kind": "kev_json",
+     "feed": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+     "feed_fallbacks": ["https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"], "reliability": "A"},
+    {"id": "acsc", "name": "ACSC (Australia)", "domains": ["cyber.gov.au"], "feed": "https://www.cyber.gov.au/rss/alerts", "reliability": "A"},
     {"id": "ncsc", "name": "NCSC (UK)", "domains": ["ncsc.gov.uk"], "feed": "https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml", "reliability": "A"},
     {"id": "certeu", "name": "CERT-EU", "domains": ["cert.europa.eu"], "feed": "https://cert.europa.eu/publications/threat-intelligence-rss", "reliability": "A"},
     {"id": "dfirreport", "name": "The DFIR Report", "domains": ["thedfirreport.com"], "feed": "https://thedfirreport.com/feed/", "reliability": "B"},
@@ -95,21 +103,11 @@ def _score(text: str, kws: list[tuple[str, int]]) -> int:
 
 
 def pull_feeds(vendors: list[dict]) -> list[tuple[dict, object, Exception | None]]:
-    """Fetch and parse each vendor's RSS feed in parallel: [(vendor, parsed feed or None, error or None)]."""
-    def pull(v: dict):
-        try:
-            with guarded_client(12) as client:
-                r, _ = guarded_get(client, v["feed"])
-                r.raise_for_status()
-                feed = feedparser.parse(r.content)
-                if not feed.entries and feed.bozo:  # e.g. a moved feed answering 200 with an HTML page
-                    raise ValueError("not a feed")
-                return v, feed, None
-        except Exception as e:  # noqa: BLE001 - one bad feed must not stop discovery
-            return v, None, e
+    """Fetch and parse each vendor's feed in parallel: [(vendor, parsed feed or None, error or None)].
+    Retries, UA rotation, conditional requests, fallback URLs and health tracking live in app/feeds.py."""
+    from . import feeds
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        return list(ex.map(pull, [v for v in vendors if v["feed"]]))
+    return feeds.pull_all(vendors)
 
 
 MIN_FEED_SCORE = 3  # one CVE or actor, or several weaker terms together
@@ -128,7 +126,7 @@ def discover(entities: dict, seed_urls: list[str], vendor_ids: list[str] | None,
                                "published": None, "reliability": v["reliability"] if v else "C", "origin": "seed", "score": 100}
     logf(f"{len(seed_urls)} seed URL(s) included")
 
-    enabled = [v for v in VENDORS if (not vendor_ids or v["id"] in vendor_ids) and v["feed"]]
+    enabled = [v for v in VENDORS if (not vendor_ids or v["id"] in vendor_ids) and v["feed"] and v.get("kind") != "kev_json"]
     if kws:
         for v, feed, err in pull_feeds(enabled):
             if err is not None or feed is None:
@@ -201,7 +199,9 @@ def discover(entities: dict, seed_urls: list[str], vendor_ids: list[str] | None,
         if norm:
             seen_titles.add(norm)
         out.append(c)
-    return out[:limit]
+    # Seed URLs (e.g. every source of a digest cluster) are always kept, ahead of discovered ones, whatever the depth.
+    n_seed = sum(1 for c in out if c["origin"] == "seed")
+    return out[:max(limit, n_seed)]
 
 
 class BlockedAddress(httpx.RequestError):

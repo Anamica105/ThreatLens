@@ -17,7 +17,7 @@ import { PathTab } from "@/components/research/detail/path-tab";
 import { groupQueries } from "@/components/research/provenance";
 import { InlineTitle } from "@/components/research/review/editors";
 import { blockingSummary, canReviewEdit, isReviewer as isReviewerRole, ReadinessBadge, ReadinessPanel, type Readiness } from "@/components/research/review/readiness";
-import { Chip, ConfidenceBadge, ResultPill, SeverityBadge, StatusPill, TlpBadge } from "@/components/ui/badges";
+import { Chip, ConfidenceBadge, ResultPill, SeverityBadge, StatusPill, TlpBadge, AutoResearchBadge } from "@/components/ui/badges";
 import { Button, ButtonGroup, ButtonLink } from "@/components/ui/button";
 import { Banner, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui/feedback";
 import { Checkbox, Field, MultiSelect, Select } from "@/components/ui/forms";
@@ -192,6 +192,7 @@ export default function ResearchDetailPage() {
               className="min-w-0 text-display font-bold tracking-[-0.005em] break-words [overflow-wrap:anywhere]" />
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill status={d.status} />
+              {rec.auto_research && <AutoResearchBadge at={rec.auto_research.at} rule={rec.auto_research.rule_name} />}
               {reviewing && <ReadinessBadge r={readiness} onClick={() => document.getElementById("readiness")?.scrollIntoView({ behavior: "smooth", block: "center" })} />}
               <SeverityBadge severity={d.severity} />
               <TlpBadge tlp={d.tlp} />

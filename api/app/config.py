@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     digest_auto_research: bool = True  # false: headlines and article links only, no pipeline runs
     digest_depth: str = "quick"
     digest_max_queries: int = 8  # per threat, in the email body
+    # Feed ingestion for the Digest page (app/feeds.py): pull every feed this often into feed_item. Off = manual only.
+    feeds_auto_ingest: bool = True
+    feeds_refresh_minutes: int = 60
+    # Overnight auto-research rules (app/autorun.py, Settings > Automation). Off = rules are never run by the scheduler.
+    autorun_enabled: bool = True
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
