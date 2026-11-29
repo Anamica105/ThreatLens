@@ -46,18 +46,20 @@ def _dossier(db: Session, rids: list[str]) -> dict:
     sectors: Cnt = Cnt()
     iocs: dict[tuple, dict] = {}
     timeline = []
+    from .. import ioc_lifecycle, osint
+
+    expiry = osint.get_expiry(db)
     for r in rows:
-        rec = r.record or {}
+        rec = ioc_lifecycle.annotate(dict(r.record or {}, iocs=[dict(i) for i in (r.record or {}).get("iocs", [])]), expiry, now=now, created=r.created_at)
         secs = {wss[w].sector for w in r.workspace_ids or [] if w in wss and wss[w].sector}
         secs |= {s for s in (sector_for_industry(i.get("industry", "")) for i in rec.get("industries", [])) if s}
         for sct in secs:
             sectors[sct] += 1
         for i in rec.get("iocs", []):
-            exp = i.get("expires_at")
-            if i.get("verdict") in ("benign", "expired") or i.get("excluded") or (exp and exp < now.isoformat()):
+            if i.get("state") != "active":
                 continue
             k = (i["type"], i["value"])
-            e = iocs.setdefault(k, {"type": i["type"], "value": i["value"], "verdict": i.get("verdict"), "expires_at": exp,
+            e = iocs.setdefault(k, {"type": i["type"], "value": i["value"], "verdict": i.get("verdict"), "expires_at": i.get("valid_until"),
                                     "confidence": i.get("confidence"), "research_ids": []})
             e["research_ids"].append(r.id)
         timeline.append({"research_id": r.id, "title": r.title, "date": iso(r.published_at or r.created_at), "status": r.status,

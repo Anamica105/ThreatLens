@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import String, case, cast, func, or_
 from sqlalchemy.orm import Session
 
-from .. import attack, detection, guardrails, llm
+from .. import attack, detection, guardrails, ioc_lifecycle, llm, osint
 from ..db import SessionLocal, get_db
 from ..deps import REVIEW_ROLES, current_user, iso, research_summary, user_dict, workspace_dict
 from ..exports import context as export_ctx
@@ -361,7 +361,9 @@ def get_research(rid: str, db: Session = Depends(get_db), ws: str | None = None)
     return {
         **research_summary(r, results, users, ws),
         # Records saved before queries/opportunities carried a source trail get it filled in on read.
-        "record": refresh_applicability(db, refresh_coverage_gaps(db, backfill_provenance(copy.deepcopy(r.record or {})), r.workspace_ids or [])),
+        "record": ioc_lifecycle.annotate(
+            refresh_applicability(db, refresh_coverage_gaps(db, backfill_provenance(copy.deepcopy(r.record or {})), r.workspace_ids or [])),
+            osint.get_expiry(db), created=r.created_at),
         "seed": r.seed,
         "reviewed_by": user_dict(users.get(r.reviewed_by)),
         "results": [{"workspace_id": x.workspace_id, "status": x.status, "summary": x.summary, "hunt_window": x.hunt_window,

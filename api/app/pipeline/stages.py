@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 from .. import attack, detection, llm, osint, vulns
 from ..client_assets import AssetIndex
+from ..ioc_lifecycle import suppression
 from ..config import get_settings
 from ..db import SessionLocal
 from ..ioc import (KNOWN_GOOD_HASHES_SETTING, _in_allow_list, _is_public_ip, defang, extract as extract_iocs,
@@ -689,6 +690,7 @@ def build_ioc_queries(db, platforms: list[str], days: int, ioc_values: dict, typ
             vals = {v: [] for v in vals}
         if assets:  # a client's own host or range must never be hunted as a malicious indicator
             vals = {v: s for v, s in vals.items() if not assets.match(t, v)}
+        vals = {v: s for v, s in vals.items() if not suppression(t, v)}  # CDN edges, public resolvers
         vs = sorted(vals)[:IOC_HUNT_MAX]
         if not vs:
             continue

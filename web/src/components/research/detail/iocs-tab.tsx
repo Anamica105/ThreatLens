@@ -40,6 +40,12 @@ export interface ReviewedIoc extends Omit<IocRow, "verdict"> {
   intel_first_seen?: string | null;
   expires_at?: string | null;
   known_good?: string;
+  /** Read-time lifecycle (api/app/ioc_lifecycle.py): never stored, recomputed on every read. */
+  confidence?: number;
+  ttl_days?: number | null;
+  valid_until?: string | null;
+  state?: "active" | "expired" | "suppressed";
+  suppression?: { reason: "cdn" | "cloud_range" | "allow_list" | "analyst"; detail: string };
 }
 
 interface IocDecision { type: string; value: string; verdict?: ReviewVerdict; excluded?: boolean; note?: string; restore?: boolean }
@@ -297,6 +303,7 @@ function VerdictCell({ i, hidden }: { i: ReviewedIoc; hidden: boolean }) {
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1">
         <AnyVerdictBadge verdict={i.verdict} />
+        <LifecycleBadge i={i} />
         {i.excluded && <Tooltip content="Excluded from hunt queries by an analyst"><span><Badge>Excluded</Badge></span></Tooltip>}
         {hidden && !i.excluded && <Tooltip content="Left out of the IoC retro-hunt queries"><span className="inline-flex text-fg-muted [&_svg]:size-3.5" aria-label="Hidden from hunts"><EyeOff /></span></Tooltip>}
       </div>
@@ -318,5 +325,20 @@ function DecisionNote({ i, full }: { i: ReviewedIoc; full?: boolean }) {
       <span title={at ? utc(at) : undefined}>{lo ? "Library override · " : ""}{who}{at ? ` · ${relative(at)}` : ""}</span>
       {n && (full ? <p className="mt-1 italic text-fg-strong break-words">“{n}”</p> : <span className="block max-w-[220px] truncate italic" title={n}>“{n}”</span>)}
     </div>
+  );
+}
+
+
+/** Confidence 0–100 plus lifecycle state; expired and suppressed indicators never reach exports or IoC hunts. */
+function LifecycleBadge({ i }: { i: ReviewedIoc }) {
+  if (i.confidence === undefined) return null;
+  const tip = i.state === "suppressed" ? `Suppressed: ${i.suppression?.detail ?? ""}`
+    : i.state === "expired" ? `Expired${i.valid_until ? ` on ${i.valid_until.slice(0, 10)}` : ""} (TTL ${i.ttl_days ?? "—"} days). Kept for history; left out of exports and IoC hunts.`
+    : `Active until ${i.valid_until?.slice(0, 10) ?? "no expiry"} (TTL ${i.ttl_days ?? "—"} days). Confidence decays toward the end of the TTL.`;
+  const tone = i.state === "active" ? (i.confidence >= 70 ? "success" : i.confidence >= 40 ? "warning" : "muted") : "muted";
+  return (
+    <Tooltip content={tip}>
+      <span><Badge tone={tone} className="tabular">{i.state === "active" ? `${i.confidence}%` : i.state === "expired" ? "Expired" : "Suppressed"}</Badge></span>
+    </Tooltip>
   );
 }

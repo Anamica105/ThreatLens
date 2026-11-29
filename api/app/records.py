@@ -272,7 +272,9 @@ def save_record(db: Session, r: Research, record: dict, user_id: str | None, sum
     old = r.record or {}
     if bump and old:
         r.version = (r.version or 1) + 1
-    record = relint_queries(backfill_provenance(copy.deepcopy(record)))
+    from .ioc_lifecycle import strip as strip_lifecycle
+
+    record = strip_lifecycle(relint_queries(backfill_provenance(copy.deepcopy(record))))
     record["id"] = r.id
     record["version"] = r.version
     record["schema_version"] = RECORD_VERSION
