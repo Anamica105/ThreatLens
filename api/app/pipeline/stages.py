@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from .. import attack, detection, llm, osint, vulns
+from ..client_assets import AssetIndex
 from ..config import get_settings
 from ..db import SessionLocal
 from ..ioc import (KNOWN_GOOD_HASHES_SETTING, _in_allow_list, _is_public_ip, defang, extract as extract_iocs,
@@ -681,10 +682,13 @@ def build_ioc_queries(db, platforms: list[str], days: int, ioc_values: dict, typ
     platforms = [p for p in dict.fromkeys(platforms) if p in detection.PLATFORM_IDS]
     native = [p for p in platforms if p != "sigma"]
     out: list[dict] = []
+    assets = AssetIndex.load(db) if db is not None else None
     for t in types:
         vals = ioc_values.get(t) or {}
         if not isinstance(vals, dict):
             vals = {v: [] for v in vals}
+        if assets:  # a client's own host or range must never be hunted as a malicious indicator
+            vals = {v: s for v, s in vals.items() if not assets.match(t, v)}
         vs = sorted(vals)[:IOC_HUNT_MAX]
         if not vs:
             continue
@@ -1018,6 +1022,21 @@ def stage_iocs(ctx: Ctx):
                     m["contexts"].append(c)
     ctx.log(f"{len(merged)} unique indicators after refang + dedupe")
 
+    # The clients' own domains, hostnames and IP ranges are target assets, not IoCs: never enriched (that would send
+    # client infrastructure to third-party OSINT providers) and never hunted as malicious.
+    with SessionLocal() as db:
+        assets = AssetIndex.load(db)
+    target_assets = []
+    for k, m in list(merged.items()):
+        hit = assets.match(m["type"], m["value"])
+        if hit:
+            target_assets.append({"type": m["type"], "value": m["value"], **hit.as_dict(), "source_ids": sorted(m["source_ids"]),
+                                  "context": m["contexts"][0] if m["contexts"] else ""})
+            del merged[k]
+    if target_assets:
+        ctx.log(f"{len(target_assets)} client-owned value(s) kept as target assets, not IoCs: "
+                + ", ".join(sorted({t['value'] for t in target_assets})[:5]))
+
     # Publication date per vendor source, for the intel first-seen that expiry is counted from (seed text has none).
     published = {sid: ((ext.get(sid) or {}).get("fetch") or {}).get("published") or s.get("published")
                  for sid, s in sources.items() if s.get("origin") != "seed_text"}
@@ -1075,7 +1094,7 @@ def stage_iocs(ctx: Ctx):
     for i in out:
         counts[i["verdict"]] = counts.get(i["verdict"], 0) + 1
     ctx.log("Verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    return {"iocs": out, "providers": enabled}, f"{len(out)} IoCs"
+    return {"iocs": out, "providers": enabled, "target_assets": target_assets}, f"{len(out)} IoCs"
 
 
 # --------------------------------------------------------------------------- 9. Report build
@@ -1174,6 +1193,7 @@ def stage_report(ctx: Ctx):
             "threat_actors": ent["threat_actors"], "malware_tools": ent["malware_tools"], "attack_paths": attack_paths,
             "ioas": [{**x, "id": f"IOA-{i}"} for i, x in enumerate(ent["ioas"], 1)],
             "iocs": arts.get("iocs", {}).get("iocs", []),
+            "target_assets": arts.get("iocs", {}).get("target_assets", []),
             "detection_opportunities": opps, "log_sources_required": log_sources_req,
             "timeline": nar["timeline"], "sources": sources, "claims": nar["claims"], "conflicts": nar["conflicts"],
             "geography": nar["geography"], "study": nar["study"], "tags": [], "related_research_ids": prev.get("related_research_ids", []),

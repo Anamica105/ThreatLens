@@ -1,11 +1,12 @@
 "use client";
 
-import { Building2, ChevronRight, KeyRound, ServerCog } from "lucide-react";
+import { Boxes, Building2, ChevronRight, KeyRound, ServerCog } from "lucide-react";
 import Link from "next/link";
 import { Page, PageHeader } from "@/components/ui/layout";
 
 const ITEMS = [
   { href: "/settings/workspaces", icon: Building2, title: "Workspaces", body: "Client profiles: query platforms, log sources, technology in scope, field mappings and report branding." },
+  { href: "/settings/clients", icon: Boxes, title: "Clients", body: "Inventory per client: domains and asset hostnames, technology stack, and ingested log sources with SIEM index mappings. Drives Threat Radar and the IoC target-asset filter." },
   { href: "/settings/osint", icon: KeyRound, title: "OSINT API keys", body: "VirusTotal, AbuseIPDB, GreyNoise, abuse.ch, Shodan, OTX and urlscan.io keys used for IoC enrichment." },
   { href: "/settings/system", icon: ServerCog, title: "System", body: "LLM and search configuration status, and the MITRE ATT&CK catalog sync." },
 ];

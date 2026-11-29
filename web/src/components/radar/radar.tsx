@@ -2,11 +2,11 @@
 
 import clsx from "clsx";
 import {
-  ChevronRight, CircleCheck, CircleDashed, CircleX, Crosshair, ExternalLink, Flame, KeyRound, ListChecks, Rocket, Server, ShieldAlert, TriangleAlert,
+  ChevronRight, CircleCheck, ClipboardList, CircleDashed, CircleX, Crosshair, ExternalLink, Flame, KeyRound, ListChecks, Rocket, Server, ShieldAlert, TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useWsHref } from "../providers";
+import { useApp, useWsHref } from "../providers";
 import { CodeView } from "../research/query-block";
 import { Badge, Pill, SeverityBadge } from "../ui/badges";
 import { ButtonLink, CopyButton } from "../ui/button";
@@ -197,9 +197,16 @@ function StatusCell({ label, children }: { label: string; children: React.ReactN
 
 export function ClientHuntDrawer({ threat, mapping, onClose }: { threat: RadarThreat | null; mapping: ClientThreatMapping | null; onClose: () => void }) {
   const wsHref = useWsHref();
+  const { user } = useApp();
+  const canEdit = user?.role === "lead" || user?.role === "admin";
   const open = !!threat && !!mapping;
   return (
     <Drawer open={open} onClose={onClose} width={680}
+      actions={mapping && (
+        <ButtonLink size="sm" icon={<ClipboardList />} href={`/settings/clients/${mapping.workspace_id}`}>
+          {canEdit ? "Edit inventory" : "View inventory"}
+        </ButtonLink>
+      )}
       title={mapping ? <span className="flex items-center gap-2"><span className="size-3 rounded-[2px]" style={{ background: mapping.color }} />{mapping.workspace_name}</span> : ""}
       subtitle={threat ? <>{threat.title} · <span className="font-mono">{threat.cves.join(", ")}</span></> : undefined}>
       {threat && mapping && (

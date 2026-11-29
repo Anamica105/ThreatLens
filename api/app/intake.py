@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, unquote, urlencode, urlsplit, urlunsplit
 from sqlalchemy.orm import Session
 
 from . import ioc
+from .client_assets import AssetIndex
 from .models import Actor, MalwareTool, Setting, Workspace
 from .records import next_id
 
@@ -423,9 +424,14 @@ def parse_email(raw: bytes, db: Session | None = None) -> dict:
     people_domains = {p.split("@")[-1] for p in people if p and "@" in p}
     article_hosts = {u["host"] for u in urls if u["kind"] != "indicator"}
     article_urls = {u["url"] for u in urls if u["kind"] != "indicator"}
-    iocs = []
+    iocs, target_assets = [], []
+    assets = AssetIndex.load(db) if db is not None else AssetIndex([])
     for x in ioc.extract(body_only):
         if x.type == "cve":
+            continue
+        hit = assets.match(x.type, x.value)
+        if hit:  # the client's own host / domain / range: context for the run, never an IoC
+            target_assets.append({"type": x.type, "value": x.value, **hit.as_dict()})
             continue
         if x.type == "email" and (x.value.lower() in people or x.value.split("@")[-1].lower() in people_domains):
             continue
@@ -450,7 +456,7 @@ def parse_email(raw: bytes, db: Session | None = None) -> dict:
                      if original else None),
         "note": note_clean[:2000] if original else "",
         "seed": seed or subject or "(empty email)", "urls": urls, "cves": cves, "actors": actors, "malware": malware,
-        "iocs": iocs, "tlp": detect_tlp(top["subject"], subject, body[:3000]), "warnings": warnings,
+        "iocs": iocs, "target_assets": target_assets, "tlp": detect_tlp(top["subject"], subject, body[:3000]), "warnings": warnings,
         "size": len(raw),
     }
 

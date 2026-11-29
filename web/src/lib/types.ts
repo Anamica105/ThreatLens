@@ -1,3 +1,5 @@
+import type { ClientEnvironment } from "./client-assets";
+
 export type Severity = "critical" | "high" | "medium" | "low" | "informational";
 export type ResearchStatus = "draft" | "running" | "in_review" | "published" | "archived" | "failed";
 export type ResultStatus = "confirmed" | "suspicious" | "no_evidence" | "not_applicable" | "pending";
@@ -10,6 +12,8 @@ export interface Workspace {
   id: string; name: string; industry: string; color: string; platforms: string[];
   field_mappings: Record<string, Record<string, string>>; log_sources: string[]; products: string[];
   branding: { primary?: string; disclaimer?: string; has_logo?: boolean }; default_tlp: string; research_count?: number;
+  /** Threat Radar / target-asset inventory, edited in Settings → Clients. Null until someone fills it in. */
+  environment?: ClientEnvironment | null;
 }
 
 export interface Tactic { id: string; name: string; short: string; count?: number }

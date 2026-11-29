@@ -105,7 +105,7 @@ def workspace_dict(w: Workspace) -> dict:
     return {"id": w.id, "name": w.name, "industry": w.industry, "color": w.color, "platforms": w.platforms,
             "field_mappings": w.field_mappings, "log_sources": w.log_sources, "products": w.products,
             "branding": {k: v for k, v in (w.branding or {}).items() if k != "logo_data_uri"} | {"has_logo": bool((w.branding or {}).get("logo_data_uri"))},
-            "default_tlp": w.default_tlp}
+            "default_tlp": w.default_tlp, "environment": w.environment or None}
 
 
 def research_summary(r: Research, results: list[Result], users: dict[str, User], ws_id: str | None = None) -> dict:

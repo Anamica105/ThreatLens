@@ -64,6 +64,9 @@ EXPOSURE_ORDER = {"exposed": 0, "unverified": 1, "not_applicable": 2}
 
 ENVIRONMENTS: dict[str, dict] = {
     "acme": {
+        "domains": ["acmebank.com", "acme.local"],
+        "hostnames": ["vcsa-prd-01.acme.local", "vcsa-dr-01.acme.local", "micollab-01.acmebank.com", "ns-gw-01.acmebank.com", "ns-gw-02.acmebank.com"],
+        "ip_ranges": ["10.20.0.0/16", "198.51.100.0/28"],
         "inventory_complete": True,
         "inventory_updated": "2026-11-24",
         "tech_stack": [
@@ -91,6 +94,9 @@ ENVIRONMENTS: dict[str, dict] = {
         ],
     },
     "contoso": {
+        "domains": ["contoso-energy.com", "contoso.energy"],
+        "hostnames": ["vc01.contoso.energy", "www.contoso-energy.com", "careers.contoso-energy.com", "fw-edge-01.contoso.energy"],
+        "ip_ranges": ["10.40.0.0/16", "203.0.113.32/27"],
         "inventory_complete": True,
         "inventory_updated": "2026-11-18",
         "tech_stack": [
@@ -114,6 +120,9 @@ ENVIRONMENTS: dict[str, dict] = {
         ],
     },
     "northwind": {
+        "domains": ["northwindhealth.org"],
+        "hostnames": ["exch-01.northwindhealth.org", "exch-02.northwindhealth.org"],
+        "ip_ranges": [],
         "inventory_complete": False,
         "inventory_updated": "2026-10-02",
         "tech_stack": [
@@ -298,8 +307,12 @@ def ensure_seed(db: Session) -> None:
                                 first_seen=now - timedelta(days=t["first_seen_days"]), updated_at=now - timedelta(hours=6)))
     for wid, env in ENVIRONMENTS.items():
         w = db.get(Workspace, wid)
-        if w is not None and not w.environment:
+        if w is None:
+            continue
+        if not w.environment:
             w.environment = copy.deepcopy(env)
+        elif "domains" not in w.environment:  # inventories seeded before domains/hostnames existed
+            w.environment = {**w.environment, **{k: copy.deepcopy(env[k]) for k in ("domains", "hostnames", "ip_ranges")}}
     db.flush()
     _seed_demo_runs(db, now)
     db.commit()
