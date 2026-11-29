@@ -80,8 +80,8 @@ export function ClusterCard({ c, rank, defaultOpen = false }: { c: DigestCluster
         {(c.cves.length > 0 || c.actors.length > 0 || c.malware.length > 0) && (
           <div className="flex flex-wrap items-center gap-1">
             {c.cves.map((x) => <Badge key={x} mono tone="danger">{x}</Badge>)}
-            {c.actors.map((x) => <Badge key={x} tone="critical">{x}</Badge>)}
-            {c.malware.map((x) => <Badge key={x} tone="warning">{x}</Badge>)}
+            {c.actors.map((x) => <Link key={x} href={wsHref(`/actors/${encodeURIComponent(x.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}`)} title="Open dossier"><Badge tone="critical">{x}</Badge></Link>)}
+            {c.malware.map((x) => <Link key={x} href={wsHref(`/actors/${encodeURIComponent(x.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}`)} title="Open dossier"><Badge tone="warning">{x}</Badge></Link>)}
           </div>
         )}
         {c.impacts.length > 0 && (
