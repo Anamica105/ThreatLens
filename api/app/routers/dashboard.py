@@ -150,3 +150,11 @@ def dashboard(db: Session = Depends(get_db), ws: str | None = None, period: str 
         "per_client": per_client,
         "recent": [{"id": r.id, "title": r.title, "status": r.status, "severity": r.severity, "updated_at": iso(r.updated_at)} for r in recent],
     }
+
+
+@router.get("/command-center")
+def command_center(db: Session = Depends(get_db), ws: str | None = None):
+    """SOC Threat Operations Command Center: live cross-module intelligence (app/command_center.py). Cache-only."""
+    from .. import command_center as cc
+
+    return cc.build(db, ws)

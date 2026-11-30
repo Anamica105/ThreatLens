@@ -32,6 +32,16 @@ export default function ThreatRadarPage() {
   // Follow the global workspace switcher.
   useEffect(() => setFilters((f) => ({ ...f, ws })), [ws]);
 
+  // Deep links from the Dashboard: ?exploitation=cisa_kev|zero_day&exposure=exposed|all&readiness=blind_spot
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const pick = <T extends string>(k: string, ok: readonly T[]) => { const v = sp.get(k); return ok.includes(v as T) ? (v as T) : undefined; };
+    const exploitation = pick("exploitation", ["any", "cisa_kev", "zero_day"] as const);
+    const exposure = pick("exposure", ["exposed", "all"] as const);
+    const readiness = pick("readiness", ["any", "ready", "blind_spot"] as const);
+    if (exploitation || exposure || readiness) setFilters((f) => ({ ...f, ...(exploitation && { exploitation }), ...(exposure && { exposure }), ...(readiness && { readiness }) }));
+  }, []);
+
   // A link to a specific threat (?item=, e.g. from Attack Lab) must show it even if the current filters would hide it.
   useEffect(() => {
     const t = data?.threats.find((x) => x.id === selected);
