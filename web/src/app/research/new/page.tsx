@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Building2, Check, Info, Mail } from "lucide-react";
+import { Building2, Check, Info, Mail, Zap } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Alert, useToast } from "@/components/ui/feedback";
 import { ChipInput, Field, MultiSelect, Segmented, Select, Textarea, Toggle } from "@/components/ui/forms";
 import { Page, PageHeader } from "@/components/ui/layout";
+import { ZeroDayFastTrack } from "@/components/zeroday/fast-track";
 import { Dialog } from "@/components/ui/overlay";
 import { post } from "@/lib/api";
 import { CLASSIFICATION, TLPS } from "@/lib/constants";
@@ -177,7 +178,17 @@ export default function NewResearch() {
     <Page className="pb-28">
       <PageHeader crumbs={[{ label: "Research", href: "/research" }, { label: "New run" }]} title="Start research"
         description="Turn a threat headline into a configured run. The pipeline collects sources, reads them and builds a draft report."
-        actions={<ButtonLink href={wsHref("/research/intake")} icon={<Mail />}>Import email</ButtonLink>} />
+        actions={<div className="flex gap-2">
+          <ButtonLink href={wsHref("/zeroday")} icon={<Zap />}>Zero-Day Fast-Track</ButtonLink>
+          <ButtonLink href={wsHref("/research/intake")} icon={<Mail />}>Import email</ButtonLink>
+        </div>} />
+      <details className="group mb-8 rounded-md border border-line bg-surface" id="zero-day">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-h4 font-semibold">
+          <Zap className="size-4 text-warning" />⚡ Zero-Day Fast-Track
+          <span className="text-caption font-normal text-fg-muted">CVE or product + description → action card with KEV, EPSS, client exposure and Broad Sweep queries, no full run needed</span>
+        </summary>
+        <div className="border-t border-line p-4"><ZeroDayFastTrack /></div>
+      </details>
       <div className="max-w-form space-y-8">
         {fromDigest && (
           <Alert tone="info" title="Pre-filled from the Digest">

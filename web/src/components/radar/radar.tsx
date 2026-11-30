@@ -2,8 +2,7 @@
 
 import clsx from "clsx";
 import {
-  ChevronRight, CircleCheck, ClipboardList, CircleDashed, CircleX, Crosshair, ExternalLink, Flame, KeyRound, ListChecks, Rocket, Server, ShieldAlert, TriangleAlert,
-} from "lucide-react";
+  ChevronRight, CircleCheck, ClipboardList, CircleDashed, CircleX, Crosshair, ExternalLink, Flame, KeyRound, ListChecks, Rocket, Server, ShieldAlert, TriangleAlert, Zap } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useApp, useWsHref } from "../providers";
@@ -118,6 +117,9 @@ export function ThreatCard({ threat, filters, onOpen }:
         <div className="shrink-0 text-right text-caption text-fg-muted">
           <div><span className="font-mono">{threat.id}</span> · first seen {relative(threat.first_seen)}</div>
           {threat.kev_due && <div className="mt-0.5 font-semibold text-danger">KEV due {utc(threat.kev_due, false)}</div>}
+          <ButtonLink size="sm" className="mt-2" icon={<Zap />}
+            href={threat.cves[0] ? `/zeroday?cve=${encodeURIComponent(threat.cves[0])}` : `/zeroday?product=${encodeURIComponent(threat.title)}&description=${encodeURIComponent(threat.blast_radius_summary || threat.title)}`}>
+            ⚡ Zero-Day Fast-Track</ButtonLink>
         </div>
       </header>
 

@@ -285,3 +285,25 @@ def attack_lab_operationalize(slug: str, db: Session = Depends(get_db), user: Us
     row.active, row.updated_at = True, now
     db.commit()
     return {"threat_id": row.id, "created_by": user.id}
+
+
+# ------------------------------------------------------------------ Zero-Day Fast-Track (app/zeroday.py)
+
+class ZeroDayIn(BaseModel):
+    cve: str | None = Field(default=None, max_length=30)
+    product: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=4000)
+
+
+@router.post("/zeroday")
+def zero_day(body: ZeroDayIn, db: Session = Depends(get_db)):
+    """Zero-Day Action Card: KEV / EPSS / NVD cross-check, client exposure, workarounds, compromise checks and Broad
+    Sweep queries in every dialect. Needs a CVE, or a product plus a description."""
+    from .. import zeroday
+
+    if not (body.cve or "").strip() and not (body.product.strip() and body.description.strip()):
+        raise HTTPException(422, "Enter a CVE, or a product and a description")
+    try:
+        return zeroday.brief(db, body.cve, body.product.strip(), body.description.strip())
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
