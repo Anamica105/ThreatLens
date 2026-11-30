@@ -7,6 +7,7 @@ import { download, patch } from "@/lib/api";
 import { IOC_TYPE_LABEL, VERDICT } from "@/lib/constants";
 import { defang, refang, relative, utc } from "@/lib/format";
 import { copyText } from "@/lib/hooks";
+import type { IocCorroboration } from "@/lib/sources";
 import type { IocRow, Verdict } from "@/lib/types";
 import { FilterButton } from "../../filters";
 import { useWsHref } from "../../providers";
@@ -45,7 +46,8 @@ export interface ReviewedIoc extends Omit<IocRow, "verdict"> {
   confidence?: number;
   ttl_days?: number | null;
   valid_until?: string | null;
-  state?: "active" | "expired" | "suppressed";
+  state?: "active" | "expired" | "suppressed" | "quarantined";
+  corroboration?: IocCorroboration;
   suppression?: { reason: "cdn" | "cloud_range" | "allow_list" | "analyst"; detail: string };
 }
 
@@ -340,13 +342,14 @@ function DecisionNote({ i, full }: { i: ReviewedIoc; full?: boolean }) {
 /** Confidence 0–100 plus lifecycle state; expired and suppressed indicators never reach exports or IoC hunts. */
 function LifecycleBadge({ i }: { i: ReviewedIoc }) {
   if (i.confidence === undefined) return null;
-  const tip = i.state === "suppressed" ? `Suppressed: ${i.suppression?.detail ?? ""}`
+  const tip = i.state === "quarantined" ? `Quarantined: reported only by ${i.corroboration?.codes.join(", ") ?? "low-trust"} source(s), with no Tier-1, NVD or PSIRT confirmation. Left out of default SIEM exports and IoC hunts. Verify before hunting.`
+    : i.state === "suppressed" ? `Suppressed: ${i.suppression?.detail ?? ""}`
     : i.state === "expired" ? `Expired${i.valid_until ? ` on ${i.valid_until.slice(0, 10)}` : ""} (TTL ${i.ttl_days ?? "—"} days). Kept for history; left out of exports and IoC hunts.`
     : `Active until ${i.valid_until?.slice(0, 10) ?? "no expiry"} (TTL ${i.ttl_days ?? "—"} days). Confidence decays toward the end of the TTL.`;
-  const tone = i.state === "active" ? (i.confidence >= 70 ? "success" : i.confidence >= 40 ? "warning" : "muted") : "muted";
+  const tone = i.state === "quarantined" ? "warning" : i.state === "active" ? (i.confidence >= 70 ? "success" : i.confidence >= 40 ? "warning" : "muted") : "muted";
   return (
     <Tooltip content={tip}>
-      <span><Badge tone={tone} className="tabular">{i.state === "active" ? `${i.confidence}%` : i.state === "expired" ? "Expired" : "Suppressed"}</Badge></span>
+      <span><Badge tone={tone} className="tabular">{i.state === "active" ? `${i.confidence}%` : i.state === "expired" ? "Expired" : i.state === "quarantined" ? "Unverified" : "Suppressed"}</Badge></span>
     </Tooltip>
   );
 }

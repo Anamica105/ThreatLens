@@ -1,4 +1,5 @@
 import type { ClientEnvironment } from "./client-assets";
+import type { CorroborationStatus, ReliabilityCode, SourceKind, SourceReliabilityTier } from "./sources";
 import type { IndustrySector, QueryDialect, TelemetryConnector } from "./sectors";
 
 export type Severity = "critical" | "high" | "medium" | "low" | "informational";
@@ -75,6 +76,8 @@ export interface Source {
   id: string; url: string; title: string; publisher: string; published: string | null; last_modified: string | null;
   last_fetched: string | null; reliability: string; credibility: number; origin?: string; included: boolean; status: string;
   summary: string; counts: { claims: number; techniques: number; iocs: number; queries: number }; stale?: boolean; type?: string;
+  /** Read-time reliability (api/app/corroboration.py). */
+  tier?: SourceReliabilityTier; code?: ReliabilityCode; code_label?: string; source_kind?: SourceKind;
 }
 
 export interface Opportunity {
@@ -109,7 +112,9 @@ export interface ResearchRecord {
   iocs: IocRow[]; detection_opportunities: Opportunity[];
   log_sources_required: ({ data_source: string; label: string } & Record<string, string>)[];
   timeline: { date: string; event: string; source_ids: string[] }[]; sources: Source[];
-  claims: { statement: string; source_ids: string[]; status: string }[]; conflicts: Conflict[]; geography: string[];
+  claims: { statement: string; source_ids: string[]; status: string; single_source_unverified?: boolean }[];
+  /** Read-time corroboration gate (api/app/corroboration.py). */
+  corroboration?: CorroborationStatus; conflicts: Conflict[]; geography: string[];
   study: { background: string; how_it_works: string; kill_chain_narrative: string; remember: string[] };
   tags: string[]; related_research_ids: string[]; affected_technologies: string[];
   applicability?: { workspace_id: string; status: string; reason: string }[];

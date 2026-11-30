@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import attack, audit, autorun, digest, radar
+from . import attack, audit, autorun, digest, radar, source_registry
 from .config import get_settings
 from .db import Base, SessionLocal, engine
 from .deps import current_user
@@ -46,6 +46,8 @@ def startup() -> None:
         seed(db)
         radar.ensure_seed(db)
         autorun.ensure_example_rule(db)
+        source_registry.seed(db)
+        source_registry.refresh(db)
         # Runs interrupted by a restart cannot resume in-process; mark them failed so the hunter can retry the stage.
         for run in db.query(Run).filter(Run.status.in_(["running", "queued"])).all():
             run.status = "failed"

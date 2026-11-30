@@ -202,8 +202,8 @@ def run_rule(rule_id: str, at: datetime | None = None, refresh: bool = True, exe
 
         candidates = []
         for c in clusters:
-            if c["auto_research"]:
-                continue
+            if c["auto_research"] or not c["verified"]:
+                continue  # already researched, or no Tier-1 (verified publisher) source: never auto-run on OSINT alone
             why = matches(rule, c, kev, cvss)
             if why:
                 candidates.append((c, why))

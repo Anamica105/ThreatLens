@@ -463,7 +463,11 @@ def run_digest(dry_run: bool = False, pulled=None, at: datetime | None = None) -
             pulled = sources.pull_feeds(sources.VENDORS)
         with SessionLocal() as db:
             articles = feed_articles(db, pulled, at - timedelta(hours=s.digest_lookback_hours))
-            threats = pick(db, cluster(articles, at), max(1, s.digest_max_threats), at)
+            from .source_registry import tier_of
+
+            # Standalone Digest alerts need a Tier-1 (verified publisher) source in the cluster.
+            verified = [c for c in cluster(articles, at) if any(tier_of(a.get("vendor_id", "")) == "tier1_verified" for a in c["articles"])]
+            threats = pick(db, verified, max(1, s.digest_max_threats), at)
             ws = digest_workspace(db)
         if s.digest_auto_research and not dry_run and ws is not None:
             for t in threats:

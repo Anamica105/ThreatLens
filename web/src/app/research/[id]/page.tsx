@@ -17,6 +17,7 @@ import { PathTab } from "@/components/research/detail/path-tab";
 import { groupQueries } from "@/components/research/provenance";
 import { InlineTitle } from "@/components/research/review/editors";
 import { blockingSummary, canReviewEdit, isReviewer as isReviewerRole, ReadinessBadge, ReadinessPanel, type Readiness } from "@/components/research/review/readiness";
+import { CorroborationBanner } from "@/components/ui/reliability";
 import { Chip, ConfidenceBadge, ResultPill, SeverityBadge, StatusPill, TlpBadge, AutoResearchBadge } from "@/components/ui/badges";
 import { Button, ButtonGroup, ButtonLink } from "@/components/ui/button";
 import { Banner, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui/feedback";
@@ -241,6 +242,8 @@ export default function ResearchDetailPage() {
             </div>
           </div>
         </div>
+
+        <CorroborationBanner c={rec.corroboration} className="mt-4" />
 
         {reviewing && readiness && readiness.issues.length > 0 && <ReadinessPanel r={readiness} onJump={jump} className="mt-4" />}
 

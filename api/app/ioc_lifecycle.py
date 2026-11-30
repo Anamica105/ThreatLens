@@ -120,7 +120,9 @@ def annotate(rec: dict, expiry: dict | None = None, now: datetime | None = None,
             i["suppression"] = sup
         else:
             i.pop("suppression", None)
-    return rec
+    from .corroboration import annotate as corroborate
+
+    return corroborate(rec)  # single-source D4 indicators become "quarantined"
 
 
 COMPUTED_KEYS = ("confidence", "ttl_days", "valid_until", "state", "suppression")
@@ -128,10 +130,12 @@ COMPUTED_KEYS = ("confidence", "ttl_days", "valid_until", "state", "suppression"
 
 def strip(rec: dict) -> dict:
     """Remove read-time lifecycle fields before a record is saved (they are recomputed on every read)."""
+    from .corroboration import strip as strip_corroboration
+
     for i in rec.get("iocs", []) or []:
         for k in COMPUTED_KEYS:
             i.pop(k, None)
-    return rec
+    return strip_corroboration(rec)
 
 
 def active(rec: dict) -> list[dict]:

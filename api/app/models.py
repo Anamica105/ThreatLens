@@ -98,6 +98,25 @@ class AutoRunRule(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class FeedSource(Base):
+    """Feed registry (Settings > Sources; app/source_registry.py). Tier-1 feeds may trigger auto-runs and Digest alerts."""
+    __tablename__ = "feed_source"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    url: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(12), default="rss")  # rss | atom | json | kev_json
+    fallback_urls: Mapped[list] = mapped_column(JSON, default=list)
+    domains: Mapped[list] = mapped_column(JSON, default=list)
+    tier: Mapped[str] = mapped_column(String(20), default="tier2_discovered")
+    code: Mapped[str] = mapped_column(String(2), default="C3")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    added_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    promoted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    promoted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AttackLabEntry(Base):
     """A user-generated Attack Lab walkthrough (app/attack_lab_gen.py). Curated entries live in code (app/attack_lab.py)."""
     __tablename__ = "attack_lab_entry"

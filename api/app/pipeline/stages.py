@@ -22,7 +22,7 @@ from ..models import Actor, Ioc, MalwareTool, Research, Setting, Workspace
 from ..records import (applicability, apply_ioc_review, coverage_gaps, ensure_results, hidden_from_hunts, ioc_key,
                        library_overrides_by_key, log_activity, mitre_source_ids, next_id, opportunity_source_ids,
                        save_record, sort_sids, spec_key, step_index)
-from ..sources import VENDORS, discover, fetch, relevance, vendor_for_url
+from ..sources import VENDORS, canonical, discover, fetch, relevance, tier2_cve_sources, vendor_for_url
 from .runner import STAGES, Ctx, StageWarning
 from . import schemas as SC
 from .templates import TECHNIQUE_OPPORTUNITIES
@@ -106,6 +106,9 @@ def stage_discovery(ctx: Ctx):
                 "keywords": intake.get("keywords", []) + intake.get("products", [])}
     cands = discover(entities, intake.get("urls", []), ctx.config.get("vendors"), ctx.config.get("open_web", True),
                      ctx.config.get("depth", "standard"), logf=ctx.log)
+    if entities["cves"]:  # Tier-2 discovery: NVD entry + tagged references (classified per source at read time)
+        have = {canonical(c["url"]) for c in cands}
+        cands += [c for c in tier2_cve_sources(entities["cves"], logf=ctx.log) if canonical(c["url"]) not in have]
     sources = []
     for i, c in enumerate(cands, 1):
         sources.append({**c, "id": f"S{i}"})
@@ -595,10 +598,15 @@ def stage_queries(ctx: Ctx):
     if note:
         ctx.log(note)
     vendor_queries = []
+    from ..corroboration import low_trust_sids
+
+    low = low_trust_sids(ctx.artifacts.get("discovery", {}).get("sources", []))
     for r in ext.values():
         if not r.get("ok"):
             continue
         for i in r.get("regex_iocs", []) + [{"type": x["type"], "value": x["value"]} for x in r["notes"].get("iocs", [])]:
+            if i["type"] in ioc_values and r["id"] in low:
+                continue  # an indicator seen only in unverified OSINT is quarantined (another source may still add it)
             if i["type"] in ioc_values:
                 v = refang(i["value"]).lower()
                 if ioc_key(i["type"], v) in hidden or not _hunt_candidate(i["type"], v):
@@ -722,10 +730,13 @@ def record_hunt_values(rec: dict) -> dict[str, dict[str, list[str]]]:
     """{type: {refanged lower value: [source ids]}} for the record's indicators that are not hidden from hunts.
     Call records.apply_ioc_review(rec, ...) first so `hidden_from_hunts` is current."""
     out: dict[str, dict[str, set]] = {t: {} for t in IOC_HUNT_TYPES}
+    from ..corroboration import keep_for_hunt, low_trust_sids
+
+    low = low_trust_sids(rec.get("sources", []))
     for i in rec.get("iocs", []) or []:
         t = i.get("type")
-        if t not in out or i.get("hidden_from_hunts"):
-            continue
+        if t not in out or i.get("hidden_from_hunts") or not keep_for_hunt(i.get("source_ids"), low):
+            continue  # hidden by the analyst, or quarantined (only unverified D4 sources)
         v = refang(i.get("value", "")).lower()
         if v and _hunt_candidate(t, v):
             out[t].setdefault(v, set()).update(i.get("source_ids") or [])

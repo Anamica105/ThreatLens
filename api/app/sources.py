@@ -28,7 +28,8 @@ log = logging.getLogger(__name__)
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ThreatLens/1.0 (+internal threat research)"
 
 # Admiralty reliability defaults per publisher (A = completely reliable ... F = cannot be judged).
-VENDORS: list[dict] = [
+# Built-in Tier-1 publishers. The live list (sources.VENDORS) comes from the feed registry (app/source_registry.py).
+BUILTIN_VENDORS: list[dict] = [
     {"id": "microsoft", "name": "Microsoft Threat Intelligence", "domains": ["microsoft.com"], "feed": "https://www.microsoft.com/en-us/security/blog/feed/", "reliability": "B"},
     {"id": "mandiant", "name": "Google Threat Intelligence / Mandiant", "domains": ["cloud.google.com", "mandiant.com"], "feed": "https://cloudblog.withgoogle.com/topics/threat-intelligence/rss/", "reliability": "B"},
     {"id": "unit42", "name": "Palo Alto Unit 42", "domains": ["unit42.paloaltonetworks.com"], "feed": "https://unit42.paloaltonetworks.com/feed/", "reliability": "B"},
@@ -58,6 +59,10 @@ VENDORS: list[dict] = [
     {"id": "certeu", "name": "CERT-EU", "domains": ["cert.europa.eu"], "feed": "https://cert.europa.eu/publications/threat-intelligence-rss", "reliability": "A"},
     {"id": "dfirreport", "name": "The DFIR Report", "domains": ["thedfirreport.com"], "feed": "https://thedfirreport.com/feed/", "reliability": "B"},
 ]
+
+# Enabled feeds from the registry (refreshed in place by source_registry.refresh); the built-ins until the DB is read.
+VENDORS: list[dict] = [{**v, "tier": "tier1_verified", "code": "A1" if v["id"] in ("cisa", "cisa_kev", "ncsc", "certeu", "acsc") else "B2"}
+                       for v in BUILTIN_VENDORS]
 
 
 def _us_date(s: str):
@@ -108,6 +113,42 @@ def pull_feeds(vendors: list[dict]) -> list[tuple[dict, object, Exception | None
     from . import feeds
 
     return feeds.pull_all(vendors)
+
+
+# NVD reference tags worth reading during an active CVE / zero-day lookup, best first
+REF_TAGS = ("Vendor Advisory", "Mitigation", "Patch", "US Government Resource", "Third Party Advisory", "Exploit")
+MAX_TIER2_REFS = 6
+
+
+def tier2_cve_sources(cves: list[str], logf=lambda m, level="info": None) -> list[dict]:
+    """Tier-2 discovery for active CVE lookups: the NVD entry itself plus its tagged references (vendor advisories,
+    mitigations, GitHub advisories). Uses the cached NVD lookup; never used by overnight auto-runs or Digest alerts,
+    which stay Tier-1 only. Sources are reliability-classified at read time (source_registry.classify)."""
+    from .db import SessionLocal
+    from .vulns import nvd_lookup
+
+    out: list[dict] = []
+    if not cves or not get_settings().cve_enrichment:
+        return out
+    with SessionLocal() as db, httpx.Client(timeout=15, follow_redirects=True) as client:
+        for cve in cves[:3]:
+            entry, status = nvd_lookup(db, cve, client)
+            if not entry or not entry.get("exists"):
+                logf(f"NVD has no entry for {cve} ({status})", "warn")
+                continue
+            out.append({"url": f"https://nvd.nist.gov/vuln/detail/{cve}", "title": f"NVD: {cve}", "publisher": "NVD",
+                        "published": (entry.get("published") or "")[:10] or None, "reliability": "A", "origin": "nvd", "score": 40})
+            refs = [r for r in entry.get("references", []) if is_public_url(r["url"])]
+            rank = lambda r: min((REF_TAGS.index(t) for t in r["tags"] if t in REF_TAGS), default=len(REF_TAGS))
+            refs = sorted(refs, key=lambda r: (0 if "github.com/advisories" in r["url"] else 1, rank(r)))
+            picked = [r for r in refs if rank(r) < len(REF_TAGS) or "github.com/advisories" in r["url"]][:MAX_TIER2_REFS]
+            for r in picked:
+                v = vendor_for_url(r["url"])
+                out.append({"url": r["url"], "title": ", ".join(r["tags"]) or "NVD reference",
+                            "publisher": v["name"] if v else urlparse(r["url"]).netloc, "published": None,
+                            "reliability": v["reliability"] if v else "C", "origin": "nvd_reference", "score": 30 - rank(r)})
+            logf(f"Tier-2 discovery: NVD entry + {len(picked)} reference(s) for {cve} ({status})")
+    return out
 
 
 MIN_FEED_SCORE = 3  # one CVE or actor, or several weaker terms together

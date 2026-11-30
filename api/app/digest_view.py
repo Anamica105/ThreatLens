@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from . import digest, sources
 from .models import FeedItem, Research, Setting, Workspace
 from .radar import TECHNOLOGIES
+from .source_registry import classify, tier_of
 
 WINDOW_HOURS = 36
 BRIEFING_HOURS = 24
@@ -82,7 +83,9 @@ def serialize(c: dict, impacts: list[dict], link: dict | None) -> dict:
         "grouped_by": c["grouped_by"], "cves": c["cves"], "actors": c["actors"], "malware": c["malware"],
         "source_count": len(c["articles"]), "independent_vendors": c["independent_vendors"], "government": c["government"],
         "kev": c["kev"], "first_seen": c["first_seen"].isoformat(), "newest": c["newest"].isoformat(),
+        "verified": any(tier_of(a["vendor_id"]) == "tier1_verified" for a in c["articles"]),
         "sources": [{"id": f"S{i}", "url": a["url"], "title": a["title"], "publisher": a["publisher"], "vendor_id": a["vendor_id"],
+                     "tier": tier_of(a["vendor_id"]), "code": classify(a["url"], next((v for v in sources.VENDORS if v["id"] == a["vendor_id"]), None))["code"],
                      "published": a["published"].isoformat(), "reliability": a["reliability"],
                      "government": a["vendor_id"] in digest.GOV_VENDORS or a["reliability"] == "A"}
                     for i, a in enumerate(c["articles"], 1)],
