@@ -1,0 +1,27 @@
+{
+  "name": "threatlens-video",
+  "private": true,
+  "description": "ThreatLens product walkthrough: Playwright capture + Remotion composition",
+  "scripts": {
+    "capture": "tsx capture/capture.ts",
+    "tts": "tsx script/tts.ts",
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Walkthrough out/threatlens-walkthrough.mp4 --codec=h264 --crf=18",
+    "build": "npm run capture && npm run tts && npm run record && tsx script/srt.ts && npm run render",
+    "record": "tsx capture/record.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "@remotion/google-fonts": "4.0.547",
+    "@remotion/media-utils": "4.0.547",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.12",
+    "playwright": "1.65.1",
+    "tsx": "4.20.5",
+    "typescript": "5.9.2"
+  }
+}

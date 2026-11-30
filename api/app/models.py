@@ -8,7 +8,7 @@ lets every library show "Seen in research".
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -38,9 +38,102 @@ class Workspace(Base):
     field_mappings: Mapped[dict] = mapped_column(JSON, default=dict)
     log_sources: Mapped[list] = mapped_column(JSON, default=list)
     products: Mapped[list] = mapped_column(JSON, default=list)  # technology in scope, drives applicability
+    # Sector-first profile (app/sectors.py): all ThreatLens needs to rank threats for a client.
+    sector: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    dialect: Mapped[str | None] = mapped_column(String(10), nullable=True)  # spl | kql | sigma | aql
+    telemetry_connector: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # reserved for live ingestion; always null
+    # OPTIONAL inventory (Settings > Clients > advanced): upgrades Threat Radar to verified exposure / readiness.
+    # {"inventory_complete": bool, "tech_stack": [...], "log_sources": [...], "domains": [...], ...} (see app/radar.py).
+    environment: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     branding: Mapped[dict] = mapped_column(JSON, default=dict)
     default_tlp: Mapped[str] = mapped_column(String(20), default="AMBER")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ActiveThreat(Base):
+    """A threat on the Threat Radar. Client mappings are computed per request (app/radar.py), never stored."""
+    __tablename__ = "active_threat"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    cves: Mapped[list] = mapped_column(JSON, default=list)
+    severity: Mapped[str] = mapped_column(String(20), default="high")
+    exploitation_status: Mapped[list] = mapped_column(JSON, default=list)  # cisa_kev, zero_day, active_exploit
+    affected_technologies: Mapped[list] = mapped_column(JSON, default=list)  # normalized tags, e.g. vmware-vcenter
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)  # impact, attack vectors, telemetry, query templates
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FeedItem(Base):
+    """One article from a vendor/government feed, kept so the Digest page clusters without re-pulling every feed."""
+    __tablename__ = "feed_item"
+    id: Mapped[str] = mapped_column(String(500), primary_key=True)  # canonical URL
+    vendor_id: Mapped[str] = mapped_column(String(40), index=True)
+    url: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(400))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    published: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    cves: Mapped[list] = mapped_column(JSON, default=list)
+    actors: Mapped[list] = mapped_column(JSON, default=list)
+    malware: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class AutoRunRule(Base):
+    """Overnight auto-research rule (app/autorun.py). Conditions are OR-ed; caps are hard limits per night."""
+    __tablename__ = "auto_run_rule"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    conditions: Mapped[dict] = mapped_column(JSON, default=dict)  # kev_addition, min_cvss, min_sources, client_tech_match
+    workspace_ids: Mapped[list] = mapped_column(JSON, default=list)  # empty: the clients the threat matches, else digest ws
+    depth: Mapped[str] = mapped_column(String(20), default="quick")
+    schedule_utc: Mapped[str] = mapped_column(String(5), default="05:30")
+    max_runs_per_night: Mapped[int] = mapped_column(Integer, default=5)
+    max_tokens_per_run: Mapped[int] = mapped_column(Integer, default=600_000)
+    daily_token_ceiling: Mapped[int] = mapped_column(Integer, default=2_000_000)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class FeedSource(Base):
+    """Feed registry (Settings > Sources; app/source_registry.py). Tier-1 feeds may trigger auto-runs and Digest alerts."""
+    __tablename__ = "feed_source"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    url: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(12), default="rss")  # rss | atom | json | kev_json
+    fallback_urls: Mapped[list] = mapped_column(JSON, default=list)
+    domains: Mapped[list] = mapped_column(JSON, default=list)
+    tier: Mapped[str] = mapped_column(String(20), default="tier2_discovered")
+    code: Mapped[str] = mapped_column(String(2), default="C3")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    added_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    promoted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    promoted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AttackLabEntry(Base):
+    """A user-generated Attack Lab walkthrough (app/attack_lab_gen.py). Curated entries live in code (app/attack_lab.py)."""
+    __tablename__ = "attack_lab_entry"
+    slug: Mapped[str] = mapped_column(String(80), primary_key=True)
+    query: Mapped[str] = mapped_column(Text)
+    query_key: Mapped[str] = mapped_column(String(400), index=True)
+    research_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    state: Mapped[str] = mapped_column(String(10), default="pending")  # pending | ready | failed
+    mode: Mapped[str | None] = mapped_column(String(10), nullable=True)  # template | llm
+    data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verified_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Research(Base):

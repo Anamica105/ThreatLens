@@ -35,6 +35,7 @@ EPSS_URL = "https://api.first.org/data/v1/epss"
 CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 MAX_CVES = 30          # per enrichment call
 MAX_CPES = 40          # kept per CVE
+MAX_REFS = 30          # NVD references kept per CVE (Tier-2 discovery)
 USER_AGENT = "ThreatLens/1.0 (CVE enrichment)"
 
 # NVD allows 5 requests / 30 s without a key and 50 / 30 s with one.
@@ -169,7 +170,9 @@ def parse_nvd(data: dict) -> dict:
     return {"exists": True, "id": c.get("id"), "status": c.get("vulnStatus"), "published": c.get("published"),
             "last_modified": c.get("lastModified"), "description": desc, "cvss": cvss, "cpes": cpes[:MAX_CPES],
             "cwes": sorted({d.get("value") for w in c.get("weaknesses") or [] for d in w.get("description") or []
-                            if str(d.get("value", "")).startswith("CWE-")})}
+                            if str(d.get("value", "")).startswith("CWE-")}),
+            "references": [{"url": r.get("url", ""), "tags": list(r.get("tags") or [])}
+                           for r in (c.get("references") or [])[:MAX_REFS] if r.get("url")]}
 
 
 def parse_kev(data: dict) -> dict:

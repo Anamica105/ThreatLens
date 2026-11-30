@@ -142,7 +142,10 @@ def create_workspace(body: WorkspaceIn, db: Session = Depends(get_db), user: Use
     wid = slug(body.name)[:40]
     if db.get(Workspace, wid):
         raise HTTPException(409, "A workspace with this name already exists")
+    from ..sectors import dialect_for_platforms, sector_for_industry
+
     w = Workspace(id=wid, **body.model_dump())
+    w.sector, w.dialect = sector_for_industry(body.industry), dialect_for_platforms(body.platforms)  # editable in Settings > Clients
     db.add(w)
     db.commit()
     return workspace_dict(w)
@@ -385,3 +388,81 @@ def export_history(db: Session = Depends(get_db), limit: int = 100):
     return [{"id": x.id, "research_id": x.research_id, "workspace": ws_names.get(x.workspace_id or "", "All workspaces"),
              "format": x.format, "scope": x.scope, "params": x.params, "file_name": x.file_name, "user": user_dict(users.get(x.user_id)),
              "created_at": iso(x.created_at)} for x in rows]
+
+
+class LintIn(BaseModel):
+    platform: str
+    body: str = Field(max_length=100_000)
+
+
+@router.post("/lint")
+def lint_query(body: LintIn):
+    """Structured lint for the query editors: errors block saving, warnings are dialect hints."""
+    if body.platform not in detection.PLATFORM_IDS:
+        raise HTTPException(422, f"Unknown platform: {body.platform}")
+    issues = detection.lint_issues(body.platform, body.body)
+    return {"ok": not any(i["severity"] == "error" for i in issues), "issues": issues}
+
+
+# ------------------------------------------------------------------ Precision Query Engine (app/precision.py)
+
+class ConditionIn(BaseModel):
+    field: str = Field(max_length=60)
+    op: str = Field(default="equals", pattern="^(equals|contains|startswith|endswith)$")
+    values: list[str] = Field(min_length=1, max_length=50)
+    negate: bool = False
+    anchor: bool = False
+
+
+class SpecIn(BaseModel):
+    category: str
+    conditions: list[ConditionIn] = Field(min_length=1, max_length=20)
+
+
+class RenderIn(BaseModel):
+    title: str = Field(default="ThreatLens detection", max_length=200)
+    spec: SpecIn
+    techniques: list[str] = []
+    fp_notes: str = Field(default="", max_length=2000)
+    platforms: list[str] | None = None
+    days: int = Field(default=30, ge=1, le=365)
+
+
+def _check_platforms(platforms: list[str] | None) -> None:
+    from .. import precision
+
+    bad = [p for p in platforms or [] if p not in precision.DIALECTS]
+    if bad:
+        raise HTTPException(422, f"Unknown dialect(s): {', '.join(bad)}")
+
+
+@router.post("/detections/render")
+def render_detection(body: RenderIn):
+    """One neutral spec → Sigma plus Broad / Strict queries in every dialect, each linted, with telemetry gotchas."""
+    from .. import precision
+
+    if body.spec.category not in detection.CATEGORIES:
+        raise HTTPException(422, f"Unknown category: {body.spec.category}")
+    _check_platforms(body.platforms)
+    det = {"id": "DET-1", "title": body.title, "spec": body.spec.model_dump(), "techniques": body.techniques, "fp_notes": body.fp_notes}
+    return precision.build(det, body.platforms, body.days)
+
+
+@router.get("/research/{rid}/detections")
+def research_detections(rid: str, days: int = 30, platforms: str | None = None, db: Session = Depends(get_db)):
+    """Broad / Strict queries in all 12 dialects for each of the research's detection opportunities."""
+    from .. import precision
+
+    plats = [p for p in (platforms or "").split(",") if p] or None
+    _check_platforms(plats)
+    return {"research_id": rid, "dialects": precision.DIALECTS,
+            "detections": precision.from_record(_research(db, rid).record or {}, plats, max(1, min(days, 365)))}
+
+
+def _research(db: Session, rid: str):
+    from ..models import Research
+
+    r = db.get(Research, rid)
+    if r is None:
+        raise HTTPException(404, "This research doesn't exist. It may have been archived or the link is wrong.")
+    return r

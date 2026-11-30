@@ -2,7 +2,7 @@
 
 import { Code, SearchX } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChipList } from "@/components/chip-list";
 import { CardFooter, CardGrid, CardLink, LibraryEmpty, LibraryLayout, TableShell, single } from "@/components/library";
 import { useApp, useWsHref } from "@/components/providers";
@@ -27,12 +27,20 @@ export default function QueryLibrary() {
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
   const [origin, setOrigin] = useState("");
+  const [technique, setTechnique] = useState("");
   const [page, setPage] = useState(1);
+  // Deep links from the Dashboard: /library/queries?technique=T1190 (ATT&CK heatmap) or ?platform=spl (readiness bars)
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get("technique"), p = sp.get("platform");
+    if (t) setTechnique(t.toUpperCase());
+    if (p) setPlatform(p);
+  }, []);
   const [view, setView] = useLocalStorage<"cards" | "list">("tl.view.queries", "list");
-  const { data, error, reload } = useApi<{ total: number; items: Q[] }>(`/api/library/queries${qs({ q: dq, platform, type, status, origin, page, page_size: 50 })}`);
+  const { data, error, reload } = useApi<{ total: number; items: Q[] }>(`/api/library/queries${qs({ q: dq, platform, type, status, origin, technique, page, page_size: 50 })}`);
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
-  const filtered = !!(dq || platform || type || status || origin);
-  const clear = () => { setQ(""); setPlatform(""); setType(""); setStatus(""); setOrigin(""); setPage(1); };
+  const filtered = !!(dq || platform || type || status || origin || technique);
+  const clear = () => { setQ(""); setPlatform(""); setType(""); setStatus(""); setOrigin(""); setTechnique(""); setPage(1); };
   return (
     <Page>
       <PageHeader crumbs={[{ label: "Libraries" }, { label: "Detection queries" }]} title="Detection queries" description="Hunt and detection queries from every run, with the Sigma source they were translated from." />
@@ -42,6 +50,7 @@ export default function QueryLibrary() {
           { key: "platform", label: "Platform", options: (meta?.platforms ?? []).map((p) => ({ value: p.id, label: p.name })), ...single(platform, reset(setPlatform)) },
           { key: "type", label: "Type", options: Object.entries(QUERY_TYPE).map(([value, label]) => ({ value, label })), ...single(type, reset(setType)) },
           { key: "status", label: "Status", options: Object.entries(QUERY_STATUS).map(([value, s]) => ({ value, label: s.label })), ...single(status, reset(setStatus)) },
+          ...(technique ? [{ key: "technique", label: "ATT&CK technique", options: [{ value: technique, label: technique }], ...single(technique, reset(setTechnique)) }] : []),
           { key: "origin", label: "Origin", options: [{ value: "generated", label: "Generated" }, { value: "reference", label: "Reference" }], ...single(origin, reset(setOrigin)) },
         ]}>
         {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <SkeletonRows /> : !data.items.length ? (

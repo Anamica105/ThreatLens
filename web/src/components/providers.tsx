@@ -42,7 +42,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [theme, setThemeState] = useState<Theme>("light");
+  const [theme, setThemeState] = useState<Theme>("dark");
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -60,7 +60,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       setStoredWs(localStorage.getItem(WS_KEY) || "all");
-      const t = (localStorage.getItem(THEME_KEY) as Theme) || "light";
+      const t = (localStorage.getItem(THEME_KEY) as Theme) || "dark"; // SOC Dark is the default
       setThemeState(t);
       applyTheme(t);
     } catch {

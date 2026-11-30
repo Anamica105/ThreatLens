@@ -166,7 +166,7 @@ export function RankedList({ items, onItem }: { items: { key: string; label: Rea
             <span className="w-4 text-right tabular text-caption text-fg-muted">{i + 1}</span>
             <span className="min-w-0 flex-1">
               <span className={clsx("block truncate text-[14px] text-accent-text", it.mono && "font-mono text-mono")}>{it.label}</span>
-              <span className="mt-1 block h-1 rounded-full bg-[var(--g-100)] dark:bg-[#2E3440]">
+              <span className="mt-1 block h-1 rounded-full bg-[var(--g-100)] dark:bg-[#1F2937]">
                 <span className="block h-1 rounded-full bg-accent" style={{ width: `${(100 * it.count) / max}%` }} />
               </span>
             </span>

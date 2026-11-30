@@ -20,3 +20,12 @@ web/next-env.d.ts
 Thumbs.db
 .vscode/
 .idea/
+
+# Video (Remotion / Playwright)
+video/node_modules/
+video/out/
+video/public/shots/
+video/public/clips/
+video/public/vo/
+video/public/rec/
+video/public/facts.json

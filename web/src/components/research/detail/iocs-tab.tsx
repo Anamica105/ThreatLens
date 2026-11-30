@@ -7,6 +7,7 @@ import { download, patch } from "@/lib/api";
 import { IOC_TYPE_LABEL, VERDICT } from "@/lib/constants";
 import { defang, refang, relative, utc } from "@/lib/format";
 import { copyText } from "@/lib/hooks";
+import type { IocCorroboration } from "@/lib/sources";
 import type { IocRow, Verdict } from "@/lib/types";
 import { FilterButton } from "../../filters";
 import { useWsHref } from "../../providers";
@@ -17,7 +18,8 @@ import { Checkbox, Field, Input, Textarea } from "../../ui/forms";
 import { Dialog, Drawer, Menu, Tooltip } from "../../ui/overlay";
 import { IocValue } from "../ioc-value";
 import { SourceChips } from "../provenance";
-import type { DetailProps } from "./common";
+import { tacticScope, type DetailProps } from "./common";
+import { TacticFilterChip } from "../kill-chain";
 
 /* ------------------------------------------------------------------ types (API: PATCH /api/research/{id}/iocs) */
 
@@ -40,6 +42,13 @@ export interface ReviewedIoc extends Omit<IocRow, "verdict"> {
   intel_first_seen?: string | null;
   expires_at?: string | null;
   known_good?: string;
+  /** Read-time lifecycle (api/app/ioc_lifecycle.py): never stored, recomputed on every read. */
+  confidence?: number;
+  ttl_days?: number | null;
+  valid_until?: string | null;
+  state?: "active" | "expired" | "suppressed" | "quarantined";
+  corroboration?: IocCorroboration;
+  suppression?: { reason: "cdn" | "cloud_range" | "allow_list" | "analyst"; detail: string };
 }
 
 interface IocDecision { type: string; value: string; verdict?: ReviewVerdict; excluded?: boolean; note?: string; restore?: boolean }
@@ -77,7 +86,7 @@ export function changesText(changes: IocReviewResponse["changes"]) {
 type Pending = { items: ReviewedIoc[]; verdict: ReviewVerdict };
 const ACTION_LABEL: Record<ReviewVerdict, string> = { false_positive: "Mark false positive", benign: "Mark benign", suspicious: "Mark suspicious", malicious: "Mark malicious" };
 
-export function IocsTab({ d, ws, reload, canEdit }: DetailProps) {
+export function IocsTab({ d, ws, reload, canEdit, tacticFilter, setTacticFilter }: DetailProps) {
   const rec = d.record;
   const iocs = rec.iocs as unknown as ReviewedIoc[];
   const includeExpired = !!(rec as unknown as { ioc_review?: { include_expired?: boolean } }).ioc_review?.include_expired;
@@ -96,7 +105,10 @@ export function IocsTab({ d, ws, reload, canEdit }: DetailProps) {
   const [busy, setBusy] = useState(false);
 
   const hiddenCount = iocs.filter((i) => isHidden(i, includeExpired)).length;
-  const rows = iocs.filter((i) => (!types.length || types.includes(i.type))
+  // Kill-chain filter: IoCs are not tied to techniques, so keep those reported by the sources that described this tactic.
+  const scope = tacticScope(rec as unknown as Parameters<typeof tacticScope>[0], tacticFilter);
+  const rows = iocs.filter((i) => (!scope || (i.source_ids ?? []).some((sid) => scope.sources.has(sid)))
+    && (!types.length || types.includes(i.type))
     && (hiddenOnly ? isHidden(i, includeExpired) : (!verdicts.length || verdicts.includes(i.verdict)))
     && (!q || refang(i.value).toLowerCase().includes(refang(q).toLowerCase())));
   const key = (i: ReviewedIoc) => i.type + "|" + i.value;
@@ -145,6 +157,10 @@ export function IocsTab({ d, ws, reload, canEdit }: DetailProps) {
   const cur = open !== null ? rows[open] : null;
   return (
     <div>
+      {tacticFilter && (
+        <TacticFilterChip tactic={d.rail.find((t) => t.id === tacticFilter)} count={rows.length} total={iocs.length}
+          noun="indicators (from sources that reported this tactic)" onClear={() => setTacticFilter?.(null)} />
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Input inputSize="md" className="w-full sm:w-64" prefixIcon={<Search />} placeholder="Filter indicators" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter indicators" />
         <FilterButton label="Type" values={types} onChange={setTypes} options={Array.from(new Set(iocs.map((i) => i.type))).map((t) => ({ value: t, label: IOC_TYPE_LABEL[t] ?? t, count: iocs.filter((i) => i.type === t).length }))} />
@@ -297,6 +313,7 @@ function VerdictCell({ i, hidden }: { i: ReviewedIoc; hidden: boolean }) {
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1">
         <AnyVerdictBadge verdict={i.verdict} />
+        <LifecycleBadge i={i} />
         {i.excluded && <Tooltip content="Excluded from hunt queries by an analyst"><span><Badge>Excluded</Badge></span></Tooltip>}
         {hidden && !i.excluded && <Tooltip content="Left out of the IoC retro-hunt queries"><span className="inline-flex text-fg-muted [&_svg]:size-3.5" aria-label="Hidden from hunts"><EyeOff /></span></Tooltip>}
       </div>
@@ -318,5 +335,21 @@ function DecisionNote({ i, full }: { i: ReviewedIoc; full?: boolean }) {
       <span title={at ? utc(at) : undefined}>{lo ? "Library override · " : ""}{who}{at ? ` · ${relative(at)}` : ""}</span>
       {n && (full ? <p className="mt-1 italic text-fg-strong break-words">“{n}”</p> : <span className="block max-w-[220px] truncate italic" title={n}>“{n}”</span>)}
     </div>
+  );
+}
+
+
+/** Confidence 0–100 plus lifecycle state; expired and suppressed indicators never reach exports or IoC hunts. */
+function LifecycleBadge({ i }: { i: ReviewedIoc }) {
+  if (i.confidence === undefined) return null;
+  const tip = i.state === "quarantined" ? `Quarantined: reported only by ${i.corroboration?.codes.join(", ") ?? "low-trust"} source(s), with no Tier-1, NVD or PSIRT confirmation. Left out of default SIEM exports and IoC hunts. Verify before hunting.`
+    : i.state === "suppressed" ? `Suppressed: ${i.suppression?.detail ?? ""}`
+    : i.state === "expired" ? `Expired${i.valid_until ? ` on ${i.valid_until.slice(0, 10)}` : ""} (TTL ${i.ttl_days ?? "—"} days). Kept for history; left out of exports and IoC hunts.`
+    : `Active until ${i.valid_until?.slice(0, 10) ?? "no expiry"} (TTL ${i.ttl_days ?? "—"} days). Confidence decays toward the end of the TTL.`;
+  const tone = i.state === "quarantined" ? "warning" : i.state === "active" ? (i.confidence >= 70 ? "success" : i.confidence >= 40 ? "warning" : "muted") : "muted";
+  return (
+    <Tooltip content={tip}>
+      <span><Badge tone={tone} className="tabular">{i.state === "active" ? `${i.confidence}%` : i.state === "expired" ? "Expired" : i.state === "quarantined" ? "Unverified" : "Suppressed"}</Badge></span>
+    </Tooltip>
   );
 }

@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import Link from "next/link";
 import {
-  Activity, BadgeCheck, BookOpenText, Bug, CircleCheck, CircleHelp, CircleMinus, Clock, Code, Flag, OctagonAlert, Route,
+  Activity, BadgeCheck, BookOpenText, Bug, CircleCheck, CircleHelp, CircleMinus, Clock, Code, Flag, MoonStar, OctagonAlert, Route,
   ScanSearch, ShieldCheck, TriangleAlert, UserRoundSearch,
 } from "lucide-react";
 import { CLASSIFICATION, CREDIBILITY, QUERY_STATUS, RELIABILITY, RESEARCH_STATUS, RESULT_STATUS, SEVERITY, TLP_SQUARE, VERDICT, type Tone } from "@/lib/constants";
@@ -142,11 +142,11 @@ export function Chip({ children, href, dot, icon, className, title, onRemove, mo
       <span className={clsx("min-w-0 truncate", mono && "font-mono text-[12px]")}>{children}</span>
       {onRemove && (
         <button type="button" onClick={onRemove} aria-label={`Remove ${typeof children === "string" ? children : ""}`}
-          className="-mr-1 ml-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#2E3440]">×</button>
+          className="-mr-1 ml-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#1F2937]">×</button>
       )}
     </>
   );
-  const cls = clsx("inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] font-medium whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)]", href && "hover:bg-[var(--g-100)] dark:hover:bg-[#2E3440]", className);
+  const cls = clsx("inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] font-medium whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)]", href && "hover:bg-[var(--g-100)] dark:hover:bg-[#1F2937]", className);
   const tip = title ?? (typeof children === "string" ? children : undefined);
   if (href) return <Link href={href} className={cls} title={tip}>{inner}</Link>;
   return <span className={cls} title={tip}>{inner}</span>;
@@ -154,7 +154,7 @@ export function Chip({ children, href, dot, icon, className, title, onRemove, mo
 
 export function AttackChip({ id, name, tactic, href }: { id: string; name?: string; tactic?: string; href?: string }) {
   const body = (
-    <span className="inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)] hover:bg-[var(--g-100)] dark:hover:bg-[#2E3440]">
+    <span className="inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-sm bg-chip px-2 text-[13px] whitespace-nowrap text-chip-fg transition-colors duration-[var(--motion-instant)] hover:bg-[var(--g-100)] dark:hover:bg-[#1F2937]">
       <span className="shrink-0 font-mono text-[12px] font-semibold text-accent-text">{id}</span>
       {name && <span className="min-w-0 truncate">{name}</span>}
     </span>
@@ -229,4 +229,14 @@ export function GeneratedBadge({ state }: { state?: string }) {
   if (!state || state === "approved") return null;
   if (state === "edited") return <Badge tone="neutral">Edited</Badge>;
   return <Badge tone="info">Generated — review before publishing</Badge>;
+}
+
+/** "Auto-Researched Overnight": the record came from a scheduled auto-research rule and still needs a reviewer. */
+export function AutoResearchBadge({ at, rule }: { at?: string | null; rule?: string | null }) {
+  const when = at ? new Date(at).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
+  return (
+    <Pill tone="accent" icon={<MoonStar />} title={`Started by the overnight rule “${rule ?? ""}”${when ? ` at ${when}` : ""}. Not published until a reviewer publishes it.`}>
+      Auto-Researched Overnight
+    </Pill>
+  );
 }

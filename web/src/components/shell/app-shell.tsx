@@ -2,8 +2,8 @@
 
 import clsx from "clsx";
 import {
-  Bell, Bug, CircleHelp, Code, Download, Fingerprint, LayoutDashboard, Menu as MenuIcon, Moon, Pin, PinOff,
-  Plus, Search, Settings, Sun, SunMoon, UserRoundSearch, Files, Keyboard, UserCog, X,
+  Bell, Bug, CircleHelp, FlaskConical, Code, Download, Fingerprint, LayoutDashboard, Menu as MenuIcon, Moon, Pin, PinOff,
+  Newspaper, Plus, Radar, Search, Settings, Sun, SunMoon, UserRoundSearch, Files, Keyboard, UserCog, X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -21,6 +21,9 @@ import { threadHref, type NotificationsResponse } from "../research/comments/mod
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, key: "d" },
+  { href: "/digest", label: "Digest", icon: Newspaper, key: "b" },
+  { href: "/radar", label: "Threat Radar", icon: Radar, key: "t" },
+  { href: "/attack-lab", label: "Attack Lab", icon: FlaskConical, key: "l" },
   { href: "/research", label: "Research", icon: Files, key: "r" },
   { group: "Libraries" },
   { href: "/library/actors", label: "Threat actors", icon: UserRoundSearch, key: "a" },
@@ -172,6 +175,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <div className="hidden flex-1 md:block" />
           <ButtonLink href={wsHref("/research/new")} variant="primary" icon={<Plus />} className="shrink-0 max-sm:hidden">New research</ButtonLink>
+          <ThemeToggle />
           <Notifications />
           <Tooltip content="Keyboard shortcuts and help">
             <button className="grid size-9 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-subtle" aria-label="Help" onClick={() => setShortcutsOpen(true)}>
@@ -280,6 +284,22 @@ export function Logo({ size = 24 }: { size?: number }) {
   );
 }
 
+/** Light / SOC Dark switch in the top bar (the user menu still offers System). */
+function ThemeToggle() {
+  const { theme, setTheme } = useApp();
+  const [dark, setDark] = useState(true);
+  useEffect(() => setDark(document.documentElement.dataset.theme === "dark"), [theme]);
+  const label = dark ? "Switch to light mode" : "Switch to SOC dark mode";
+  return (
+    <Tooltip content={label}>
+      <button className="grid size-9 shrink-0 place-items-center rounded-sm text-fg-muted hover:bg-subtle" aria-label={label}
+        onClick={() => { setTheme(dark ? "light" : "dark"); setDark(!dark); }}>
+        {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
+      </button>
+    </Tooltip>
+  );
+}
+
 /** Top-bar bell: @mentions and replies on comment threads (unread dot), then recent research activity. */
 function Notifications() {
   const { user } = useApp();
@@ -341,7 +361,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
     [<Kbd key="s">/</Kbd>, "Search"],
     [<span key="k" className="flex gap-1"><Kbd>Ctrl</Kbd><Kbd>K</Kbd></span>, "Command palette (switch workspace, actions)"],
     [<Kbd key="n">n</Kbd>, "New research"],
-    [<span key="g" className="flex gap-1"><Kbd>g</Kbd><Kbd>d</Kbd></span>, "Go to Dashboard (r Research, a Actors, m Malware, q Queries, i IoCs, e Exports)"],
+    [<span key="g" className="flex gap-1"><Kbd>g</Kbd><Kbd>d</Kbd></span>, "Go to Dashboard (b Digest, t Threat Radar, l Attack Lab, r Research, a Actors, m Malware, q Queries, i IoCs, e Exports)"],
     [<span key="1" className="flex gap-1"><Kbd>1</Kbd>–<Kbd>8</Kbd></span>, "Switch tab on Research details"],
     [<Kbd key="c">c</Kbd>, "Copy the focused query or IoC"],
     [<Kbd key="q">?</Kbd>, "Show this dialog"],

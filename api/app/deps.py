@@ -105,7 +105,8 @@ def workspace_dict(w: Workspace) -> dict:
     return {"id": w.id, "name": w.name, "industry": w.industry, "color": w.color, "platforms": w.platforms,
             "field_mappings": w.field_mappings, "log_sources": w.log_sources, "products": w.products,
             "branding": {k: v for k, v in (w.branding or {}).items() if k != "logo_data_uri"} | {"has_logo": bool((w.branding or {}).get("logo_data_uri"))},
-            "default_tlp": w.default_tlp}
+            "default_tlp": w.default_tlp, "environment": w.environment or None,
+            "sector": w.sector, "region": w.region, "dialect": w.dialect, "telemetry_connector": w.telemetry_connector}
 
 
 def research_summary(r: Research, results: list[Result], users: dict[str, User], ws_id: str | None = None) -> dict:
@@ -128,4 +129,6 @@ def research_summary(r: Research, results: list[Result], users: dict[str, User],
         "created_at": iso(r.created_at), "updated_at": iso(r.updated_at), "published_at": iso(r.published_at),
         "author": user_dict(users.get(r.created_by)), "rail": tactic_rail(rec), "version": r.version,
         "summary": (rec.get("executive_summary") or "")[:280],
+        "auto_research": ({k: rec["auto_research"].get(k) for k in ("rule_name", "at", "reasons", "source_count")}
+                          if rec.get("auto_research") else None),
     }

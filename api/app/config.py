@@ -61,12 +61,20 @@ class Settings(BaseSettings):
     digest_auto_research: bool = True  # false: headlines and article links only, no pipeline runs
     digest_depth: str = "quick"
     digest_max_queries: int = 8  # per threat, in the email body
+    # Feed ingestion for the Digest page (app/feeds.py): pull every feed this often into feed_item. Off = manual only.
+    feeds_auto_ingest: bool = True
+    feeds_refresh_minutes: int = 60
+    # Overnight auto-research rules (app/autorun.py, Settings > Automation). Off = rules are never run by the scheduler.
+    autorun_enabled: bool = True
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = "ThreatLens <threatlens@localhost>"
     smtp_starttls: bool = True  # ignored on port 465, which uses implicit TLS
+
+    # Shared secret for the inbound-email webhook (POST /api/intake/inbound). Empty = webhook off.
+    intake_webhook_secret: str = ""
 
     # Auth (spec section 12: SSO via OIDC).
     #   dev    - trust the `X-User` header sent by the web app's user switcher (falls back to the first user). Local only.

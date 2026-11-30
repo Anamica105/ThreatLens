@@ -59,7 +59,7 @@ export function ActiveFilters({ chips, onClear, className }: { chips: ActiveChip
         <span key={c.key} title={c.label} className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-full bg-chip pr-1 pl-3 text-[13px] text-chip-fg">
           <span className="min-w-0 truncate">{c.label}</span>
           <button onClick={c.onRemove} aria-label={`Remove filter ${c.label}`}
-            className="grid size-5 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#2E3440]"><X className="size-3.5" /></button>
+            className="grid size-5 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#1F2937]"><X className="size-3.5" /></button>
         </span>
       ))}
       <button onClick={onClear} className="h-7 shrink-0 rounded-sm px-1.5 text-[13px] font-semibold text-accent-text hover:bg-accent-soft">Clear all</button>

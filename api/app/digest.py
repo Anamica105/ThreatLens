@@ -19,6 +19,7 @@ State lives in the `setting` table: ``digest_state`` (last run) and ``digest_see
 
 from __future__ import annotations
 
+import hashlib
 import html
 import logging
 import re
@@ -103,15 +104,93 @@ def feed_articles(db: Session, pulled, since: datetime) -> list[dict]:
     return out
 
 
+SIM_THRESHOLD = 0.70  # cosine over title + entity tokens, for the actor/malware rule
+ENTITY_WINDOW = timedelta(hours=48)
+GOV_VENDORS = {"cisa", "cisa_kev", "ncsc", "certeu", "acsc"}
+_STOP = set("""a an and are as at be by for from has have in into is it its new of on or over the their this to via was were
+with after against amid more now how what why who will can could than that these those our your you we they he she update
+updated report reports reported research analysis blog post week weekly threat threats security attack attacks campaign""".split())
+_WORD = re.compile(r"[a-z0-9][a-z0-9._-]*[a-z0-9]|[a-z0-9]")
+
+
 def _keys(a: dict) -> set[str]:
     ks = {f"cve:{c}" for c in a["cves"]} | {f"actor:{x.lower()}" for x in a["actors"]} | {f"malware:{x.lower()}" for x in a["malware"]}
-    return ks or {f"title:{_norm_title(a['title'])}"}
+    return ks | {f"url:{sources.canonical(a['url'])}"} | ({f"title:{_norm_title(a['title'])}"} if not ks else set())
+
+
+def _tokens(text: str) -> list[str]:
+    out = []
+    for w in _WORD.findall((text or "").lower()):
+        if w in _STOP or len(w) < 3:
+            continue
+        out.append(w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w)
+    return out
+
+
+def _vector(a: dict, ignore: set[str]) -> dict[str, float]:
+    """Title tokens plus entity tokens (CVEs and other names, weighted 2x), minus `ignore` (the shared actor/malware name:
+    it is the precondition of the rule, so it must not also count as evidence of similarity)."""
+    v: dict[str, float] = {}
+    for t in _tokens(a["title"]):
+        if t not in ignore:
+            v[t] = v.get(t, 0) + 1.0
+    for e in a["cves"] + a["actors"] + a["malware"]:
+        for t in _tokens(e) or [e.lower()]:
+            if t not in ignore:
+                v[t] = v.get(t, 0) + 2.0
+    return v
+
+
+def similarity(a: dict, b: dict) -> float:
+    """Cosine similarity of title + entity tokens, excluding the actor/malware names both articles share."""
+    shared = {x.lower() for x in a["actors"] + a["malware"]} & {x.lower() for x in b["actors"] + b["malware"]}
+    ignore = {t for name in shared for t in (_tokens(name) or [name])}
+    va, vb = _vector(a, ignore), _vector(b, ignore)
+    dot = sum(w * vb.get(t, 0.0) for t, w in va.items())
+    na = sum(w * w for w in va.values()) ** 0.5
+    nb = sum(w * w for w in vb.values()) ** 0.5
+    return round(dot / (na * nb), 3) if na and nb else 0.0
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+", text or "") if len(s.strip()) > 25]
+
+
+def _summary(arts: list[dict], publishers: list[str]) -> str:
+    """Two-sentence extractive summary: the lead of the most reliable article, then the most novel lead from a different
+    publisher (or a coverage sentence when no other publisher adds anything)."""
+    def lead(a: dict) -> str:
+        s = _sentences(a["summary"])
+        text = s[0] if s else a["title"].rstrip(".") + "."
+        return text if len(text) <= 260 else text[:257].rsplit(" ", 1)[0] + "…"
+
+    first = lead(arts[0])
+    seen = set(_tokens(first))
+    best, novelty = None, 0.0
+    for a in arts[1:]:
+        if a["publisher"] == arts[0]["publisher"]:
+            continue
+        cand = lead(a)
+        toks = set(_tokens(cand))
+        n = len(toks - seen) / max(1, len(toks))
+        if n > novelty:
+            best, novelty = cand, n
+    if best and novelty >= 0.4:
+        return f"{first} {best}"
+    others = [p for p in publishers if p != arts[0]["publisher"]]
+    return f"{first} Also covered by {', '.join(others[:3])}{' and others' if len(others) > 3 else ''}." if others else first
 
 
 def cluster(articles: list[dict], at: datetime | None = None) -> list[dict]:
-    """Group articles that share a CVE, actor or malware name (union-find), then score and rank the groups."""
+    """Group articles into DigestClusters (union-find) when they share
+      1. an identical CVE id, or
+      2. an actor / malware family name AND title+entity cosine similarity >= SIM_THRESHOLD, published within 48 h,
+      3. (syndication) an identical normalised title,
+    then score and rank: independent vendors, government advisories (CISA, NCSC, CERT-EU, ACSC), KEV, CVE, recency."""
     at = at or now()
-    parent = list(range(len(articles)))
+    n = len(articles)
+    parent = list(range(n))
+    reasons: dict[int, set[str]] = {}
 
     def find(i: int) -> int:
         while parent[i] != i:
@@ -119,45 +198,87 @@ def cluster(articles: list[dict], at: datetime | None = None) -> list[dict]:
             i = parent[i]
         return i
 
+    def union(i: int, j: int, why: str) -> None:
+        ri, rj = find(i), find(j)
+        merged = reasons.pop(ri, set()) | reasons.pop(rj, set()) | {why}
+        if ri != rj:
+            parent[ri] = rj
+        reasons[rj] = merged
+
     owner: dict[str, int] = {}
     for i, a in enumerate(articles):
-        for k in _keys(a):
-            if k in owner:
-                parent[find(i)] = find(owner[k])
+        for c in a["cves"]:
+            if f"cve:{c}" in owner:
+                union(i, owner[f"cve:{c}"], f"shared {c}")
             else:
-                owner[k] = i
+                owner[f"cve:{c}"] = i
+        t = f"title:{_norm_title(a['title'])}"
+        if t in owner:
+            union(i, owner[t], "same headline")
+        else:
+            owner[t] = i
+    for i in range(n):
+        a = articles[i]
+        names_a = {x.lower() for x in a["actors"] + a["malware"]}
+        if not names_a:
+            continue
+        for j in range(i + 1, n):
+            b = articles[j]
+            shared = names_a & {x.lower() for x in b["actors"] + b["malware"]}
+            if not shared or abs(a["published"] - b["published"]) > ENTITY_WINDOW or find(i) == find(j):
+                continue
+            s = similarity(a, b)
+            if s >= SIM_THRESHOLD:
+                name = next(x for x in a["actors"] + a["malware"] if x.lower() in shared)
+                union(i, j, f"{name} + {s:.2f} similarity")
+
     groups: dict[int, list[dict]] = {}
     for i, a in enumerate(articles):
         groups.setdefault(find(i), []).append(a)
 
     out = []
-    for arts in groups.values():
+    for root, arts in groups.items():
         arts.sort(key=lambda a: (a["reliability"], a["published"]))  # A before B, then earliest first
         cves = sorted({c for a in arts for c in a["cves"]})
         actors = list(dict.fromkeys(x for a in arts for x in a["actors"]))
         malware = list(dict.fromkeys(x for a in arts for x in a["malware"]))
         publishers = list(dict.fromkeys(a["publisher"] for a in arts))
+        vendors = list(dict.fromkeys(a.get("vendor_id") or a["publisher"] for a in arts))
+        gov = list(dict.fromkeys(a["publisher"] for a in arts if a.get("vendor_id") in GOV_VENDORS or a["reliability"] == "A"))
+        kev = any(a.get("vendor_id") == "cisa_kev" for a in arts)
         newest = max(a["published"] for a in arts)
+        first_seen = min(a["published"] for a in arts)
         why = []
-        score = 3 * len(publishers)
-        if len(publishers) > 1:
-            why.append(f"reported by {len(publishers)} publishers")
+        score = 3 * len(vendors)
+        if len(vendors) > 1:
+            why.append(f"reported by {len(vendors)} independent publishers")
+        if gov:
+            score += 4 * len(gov)
+            why.append("government advisory")
+        if kev:
+            score += 3
+            why.append("CISA KEV addition")
         if cves:
             score += 2
             why.append("names a CVE")
-        if any(a["reliability"] == "A" for a in arts):
-            score += 2
-            why.append("government advisory")
         if actors or malware:
             score += 1
             why.append("named actor or malware")
         if at - newest <= timedelta(hours=12):
             score += 1
             why.append("published in the last 12 h")
-        label = " · ".join((cves[:2] + actors[:1] + malware[:1])) or arts[0]["title"]
-        out.append({"key": sorted(set().union(*(_keys(a) for a in arts))), "title": arts[0]["title"], "label": label,
-                    "score": score, "why": why, "cves": cves, "actors": actors, "malware": malware,
-                    "publishers": publishers, "newest": newest, "articles": arts})
+        # Prefer a vendor's own headline over a generated KEV title.
+        lead = next((a for a in arts if a.get("vendor_id") != "cisa_kev"), arts[0])
+        label = " · ".join((cves[:2] + actors[:1] + malware[:1])) or lead["title"]
+        oldest = min(arts, key=lambda a: a["published"])
+        out.append({
+            "id": "DC-" + hashlib.sha1(sources.canonical(oldest["url"]).encode()).hexdigest()[:10],
+            "key": sorted(set().union(*(_keys(a) for a in arts))), "title": lead["title"], "label": label, "score": score,
+            "why": why, "grouped_by": sorted(reasons.get(root, set())),
+            "summary": _summary([lead] + [a for a in arts if a is not lead], publishers),
+            "cves": cves, "actors": actors, "malware": malware, "publishers": publishers, "independent_vendors": len(vendors),
+            "government": gov, "kev": kev, "newest": newest, "first_seen": first_seen, "articles": arts,
+        })
     out.sort(key=lambda c: (c["score"], c["newest"]), reverse=True)
     return out
 
@@ -342,7 +463,11 @@ def run_digest(dry_run: bool = False, pulled=None, at: datetime | None = None) -
             pulled = sources.pull_feeds(sources.VENDORS)
         with SessionLocal() as db:
             articles = feed_articles(db, pulled, at - timedelta(hours=s.digest_lookback_hours))
-            threats = pick(db, cluster(articles, at), max(1, s.digest_max_threats), at)
+            from .source_registry import tier_of
+
+            # Standalone Digest alerts need a Tier-1 (verified publisher) source in the cluster.
+            verified = [c for c in cluster(articles, at) if any(tier_of(a.get("vendor_id", "")) == "tier1_verified" for a in c["articles"])]
+            threats = pick(db, verified, max(1, s.digest_max_threats), at)
             ws = digest_workspace(db)
         if s.digest_auto_research and not dry_run and ws is not None:
             for t in threats:
@@ -383,15 +508,38 @@ def due(at: datetime, last_date: str | None) -> bool:
     return at >= slot and last_date != at.date().isoformat()
 
 
+def _ingest_due(at: datetime, last: str | None) -> bool:
+    if not get_settings().feeds_auto_ingest:
+        return False
+    return not last or at - datetime.fromisoformat(last) >= timedelta(minutes=max(10, get_settings().feeds_refresh_minutes))
+
+
 def _loop() -> None:
+    """One scheduler thread, ticking every minute: feed ingestion, overnight auto-research rules, the daily email."""
+    from . import autorun, feeds
+
     while True:
+        s = get_settings()
         try:
             with SessionLocal() as db:
-                last = _setting(db, STATE_KEY).get("last_date")
-            if due(now(), last):
-                run_digest()
+                last_ingest = (_setting(db, feeds.INGEST_KEY) or {}).get("at")
+            if _ingest_due(now(), last_ingest):
+                feeds.ingest()
         except Exception:  # noqa: BLE001 - keep the scheduler alive
-            log.exception("digest scheduler tick failed")
+            log.exception("feed ingestion tick failed")
+        if s.autorun_enabled:
+            try:
+                autorun.tick()
+            except Exception:  # noqa: BLE001
+                log.exception("auto-research tick failed")
+        if s.digest_enabled:
+            try:
+                with SessionLocal() as db:
+                    last = _setting(db, STATE_KEY).get("last_date")
+                if due(now(), last):
+                    run_digest()
+            except Exception:  # noqa: BLE001
+                log.exception("digest scheduler tick failed")
         time.sleep(60)
 
 
@@ -399,14 +547,18 @@ _started = False
 
 
 def start_scheduler() -> None:
-    """Start the once-a-day scheduler thread (single API process only; see README)."""
+    """Start the scheduler thread (single API process only; see README): feeds, auto-research rules, daily email."""
     global _started
-    if _started or not get_settings().digest_enabled:
+    s = get_settings()
+    if _started or not (s.digest_enabled or s.feeds_auto_ingest or s.autorun_enabled):
         return
     _started = True
-    threading.Thread(target=_loop, name="digest-scheduler", daemon=True).start()
-    log.info("digest: scheduled daily at %s UTC for %s (LLM %s)", get_settings().digest_time_utc,
-             ", ".join(recipients()) or "no recipients (saving .eml)", "on" if llm.available() else "off, offline mode")
+    threading.Thread(target=_loop, name="threatlens-scheduler", daemon=True).start()
+    if s.digest_enabled:
+        log.info("digest: scheduled daily at %s UTC for %s (LLM %s)", s.digest_time_utc,
+                 ", ".join(recipients()) or "no recipients (saving .eml)", "on" if llm.available() else "off, offline mode")
+    log.info("scheduler: feed ingestion %s, auto-research rules %s", f"every {s.feeds_refresh_minutes} min" if s.feeds_auto_ingest else "off",
+             "on" if s.autorun_enabled else "off")
 
 
 def status(db: Session) -> dict:

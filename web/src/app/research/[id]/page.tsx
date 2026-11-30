@@ -1,11 +1,11 @@
 "use client";
 
-import { Archive, ChevronDown, Copy, Download, FileJson, FileSpreadsheet, FileText, Mail, Presentation, RotateCcw, Send, Upload, Undo2 } from "lucide-react";
+import { Archive, Briefcase, ChevronDown, Copy, Crosshair, FlaskConical, Download, FileJson, FileSpreadsheet, FileText, Mail, Presentation, RotateCcw, Send, Upload, Undo2, Wrench } from "lucide-react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useWsHref } from "@/components/providers";
 import { pushRecent } from "@/components/shell/command-palette";
-import { TacticRail } from "@/components/research/tactic-rail";
+import { KillChainBar, RunDetailsButton } from "@/components/research/kill-chain";
 import { ActivityTab, SourcesTab } from "@/components/research/detail/sources-activity";
 import { HuntsTab } from "@/components/research/detail/hunts-tab";
 import { IocsTab } from "@/components/research/detail/iocs-tab";
@@ -17,7 +17,8 @@ import { PathTab } from "@/components/research/detail/path-tab";
 import { groupQueries } from "@/components/research/provenance";
 import { InlineTitle } from "@/components/research/review/editors";
 import { blockingSummary, canReviewEdit, isReviewer as isReviewerRole, ReadinessBadge, ReadinessPanel, type Readiness } from "@/components/research/review/readiness";
-import { Chip, ConfidenceBadge, ResultPill, SeverityBadge, StatusPill, TlpBadge } from "@/components/ui/badges";
+import { CorroborationBanner } from "@/components/ui/reliability";
+import { Chip, ConfidenceBadge, ResultPill, SeverityBadge, StatusPill, TlpBadge, AutoResearchBadge } from "@/components/ui/badges";
 import { Button, ButtonGroup, ButtonLink } from "@/components/ui/button";
 import { Banner, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui/feedback";
 import { Checkbox, Field, MultiSelect, Select } from "@/components/ui/forms";
@@ -40,7 +41,12 @@ const EXPORTS = [
   { id: "stix", label: "STIX 2.1 bundle", icon: <FileJson /> },
   { id: "iocs_csv", label: "IoCs CSV", icon: <FileSpreadsheet /> },
   { id: "queries_csv", label: "Queries CSV", icon: <FileSpreadsheet /> },
+  // Persona exports: three audience-specific views of the same grounded record (PDF; active IoCs only).
+  { id: "ciso_brief", label: "CISO / Executive brief", icon: <Briefcase /> },
+  { id: "soc_hunt_pack", label: "SOC analyst hunt pack", icon: <Crosshair /> },
+  { id: "it_remediation", label: "IT remediation advisory", icon: <Wrench /> },
 ] as const;
+const PERSONA_IDS = ["ciso_brief", "soc_hunt_pack", "it_remediation"];
 
 export default function ResearchDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -63,7 +69,6 @@ export default function ResearchDetailPage() {
   const [rerunOpen, setRerunOpen] = useState(params.get("rerun") === "1");
   const [confirm, setConfirm] = useState<null | "archive">(null);
   const [compact, setCompact] = useState(false);
-  const animate = params.get("done") === "1";
   const headerRef = useRef<HTMLDivElement | null>(null);
 
   const setTab = useCallback((t: string) => {
@@ -176,7 +181,7 @@ export default function ResearchDetailPage() {
     { id: "hunts", label: "Hunts", count: counts.hunts }, { id: "iocs", label: "IoCs", count: counts.iocs }, { id: "sources", label: "Sources", count: counts.sources },
     { id: "activity", label: "Activity" },
   ];
-  const props = { d, reload, patchRecord, canEdit, ws };
+  const props = { d, reload, patchRecord, canEdit, ws, tacticFilter, setTacticFilter };
 
   return (
     <div>
@@ -192,6 +197,7 @@ export default function ResearchDetailPage() {
               className="min-w-0 text-display font-bold tracking-[-0.005em] break-words [overflow-wrap:anywhere]" />
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill status={d.status} />
+              {rec.auto_research && <AutoResearchBadge at={rec.auto_research.at} rule={rec.auto_research.rule_name} />}
               {reviewing && <ReadinessBadge r={readiness} onClick={() => document.getElementById("readiness")?.scrollIntoView({ behavior: "smooth", block: "center" })} />}
               <SeverityBadge severity={d.severity} />
               <TlpBadge tlp={d.tlp} />
@@ -202,7 +208,8 @@ export default function ResearchDetailPage() {
               {d.actors.slice(0, 1).map((a) => <Chip key={a} dot={CLASSIFICATION.actor.color} href={wsHref(`/library/actors/${a.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`)}>{a}</Chip>)}
               {d.actors.length > 1 && <Chip title={d.actors.slice(1).join(", ")}>+{d.actors.length - 1}</Chip>}
             </div>
-            <TacticRail tactics={d.rail} onSelect={(t) => { setTacticFilter(t); if (t && tab !== "report" && tab !== "list") setTab("report"); if (t) setTimeout(() => document.getElementById("mitre")?.scrollIntoView({ behavior: "smooth" }), 50); }} selected={tacticFilter} animate={animate} />
+            <KillChainBar tactics={d.rail} selected={tacticFilter}
+              onSelect={(t) => { setTacticFilter(t); if (t && tab !== "hunts" && tab !== "iocs") setTab("hunts"); }} />
             <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
               {activeWorkspace ? (
                 <span className="flex items-center gap-2 text-[14px]">
@@ -215,12 +222,16 @@ export default function ResearchDetailPage() {
                 </span>
               )}
               <div className="ml-auto flex flex-wrap items-center gap-2">
+                <RunDetailsButton runId={d.run?.id} researchId={d.id} />
+                <ButtonLink icon={<FlaskConical />} href={wsHref(`/attack-lab?study=${encodeURIComponent(d.title)}&research=${d.id}`)}>Send to Attack Lab</ButtonLink>
                 <Button icon={<RotateCcw />} onClick={() => setRerunOpen(true)} disabled={!!d.run?.active}>Re-run</Button>
                 <Button icon={<Mail />} onClick={() => doExport("email")} disabled={d.tlp === "RED"} disabledReason="TLP:RED reports cannot be emailed">Email</Button>
                 <ButtonGroup>
                   <Button icon={last.icon} loading={exporting} onClick={() => (last.id === "pdf" ? setExportOpts(true) : doExport(last.id))}>Export {last.label}</Button>
                   <Menu width={220} items={[
-                    ...EXPORTS.map((e) => ({ label: e.label, icon: e.icon, onSelect: () => (e.id === "pdf" ? setExportOpts(true) : doExport(e.id)), disabled: e.id === "email" && d.tlp === "RED" })),
+                    ...EXPORTS.filter((e) => !PERSONA_IDS.includes(e.id)).map((e) => ({ label: e.label, icon: e.icon, onSelect: () => (e.id === "pdf" ? setExportOpts(true) : doExport(e.id)), disabled: e.id === "email" && d.tlp === "RED" })),
+                    { label: "", divider: true, onSelect: () => undefined },
+                    ...EXPORTS.filter((e) => PERSONA_IDS.includes(e.id)).map((e) => ({ label: e.label, icon: e.icon, onSelect: () => doExport(e.id), shortcut: "PDF" })),
                     { label: "", divider: true, onSelect: () => undefined },
                     { label: "Archive", icon: <Archive />, danger: true, onSelect: () => setConfirm("archive"), disabled: d.status === "archived" },
                   ]} trigger={(p) => <Button {...p} aria-label="More export formats" className="!px-2"><ChevronDown /></Button>} />
@@ -231,6 +242,8 @@ export default function ResearchDetailPage() {
             </div>
           </div>
         </div>
+
+        <CorroborationBanner c={rec.corroboration} className="mt-4" />
 
         {reviewing && readiness && readiness.issues.length > 0 && <ReadinessPanel r={readiness} onJump={jump} className="mt-4" />}
 

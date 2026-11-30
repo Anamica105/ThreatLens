@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from .. import attack, detection, llm, osint, vulns
+from ..client_assets import AssetIndex
+from ..ioc_lifecycle import suppression
 from ..config import get_settings
 from ..db import SessionLocal
 from ..ioc import (KNOWN_GOOD_HASHES_SETTING, _in_allow_list, _is_public_ip, defang, extract as extract_iocs,
@@ -20,7 +22,7 @@ from ..models import Actor, Ioc, MalwareTool, Research, Setting, Workspace
 from ..records import (applicability, apply_ioc_review, coverage_gaps, ensure_results, hidden_from_hunts, ioc_key,
                        library_overrides_by_key, log_activity, mitre_source_ids, next_id, opportunity_source_ids,
                        save_record, sort_sids, spec_key, step_index)
-from ..sources import VENDORS, discover, fetch, relevance, vendor_for_url
+from ..sources import VENDORS, canonical, discover, fetch, relevance, tier2_cve_sources, vendor_for_url
 from .runner import STAGES, Ctx, StageWarning
 from . import schemas as SC
 from .templates import TECHNIQUE_OPPORTUNITIES
@@ -104,6 +106,9 @@ def stage_discovery(ctx: Ctx):
                 "keywords": intake.get("keywords", []) + intake.get("products", [])}
     cands = discover(entities, intake.get("urls", []), ctx.config.get("vendors"), ctx.config.get("open_web", True),
                      ctx.config.get("depth", "standard"), logf=ctx.log)
+    if entities["cves"]:  # Tier-2 discovery: NVD entry + tagged references (classified per source at read time)
+        have = {canonical(c["url"]) for c in cands}
+        cands += [c for c in tier2_cve_sources(entities["cves"], logf=ctx.log) if canonical(c["url"]) not in have]
     sources = []
     for i, c in enumerate(cands, 1):
         sources.append({**c, "id": f"S{i}"})
@@ -593,10 +598,15 @@ def stage_queries(ctx: Ctx):
     if note:
         ctx.log(note)
     vendor_queries = []
+    from ..corroboration import low_trust_sids
+
+    low = low_trust_sids(ctx.artifacts.get("discovery", {}).get("sources", []))
     for r in ext.values():
         if not r.get("ok"):
             continue
         for i in r.get("regex_iocs", []) + [{"type": x["type"], "value": x["value"]} for x in r["notes"].get("iocs", [])]:
+            if i["type"] in ioc_values and r["id"] in low:
+                continue  # an indicator seen only in unverified OSINT is quarantined (another source may still add it)
             if i["type"] in ioc_values:
                 v = refang(i["value"]).lower()
                 if ioc_key(i["type"], v) in hidden or not _hunt_candidate(i["type"], v):
@@ -681,10 +691,14 @@ def build_ioc_queries(db, platforms: list[str], days: int, ioc_values: dict, typ
     platforms = [p for p in dict.fromkeys(platforms) if p in detection.PLATFORM_IDS]
     native = [p for p in platforms if p != "sigma"]
     out: list[dict] = []
+    assets = AssetIndex.load(db) if db is not None else None
     for t in types:
         vals = ioc_values.get(t) or {}
         if not isinstance(vals, dict):
             vals = {v: [] for v in vals}
+        if assets:  # a client's own host or range must never be hunted as a malicious indicator
+            vals = {v: s for v, s in vals.items() if not assets.match(t, v)}
+        vals = {v: s for v, s in vals.items() if not suppression(t, v)}  # CDN edges, public resolvers
         vs = sorted(vals)[:IOC_HUNT_MAX]
         if not vs:
             continue
@@ -716,10 +730,13 @@ def record_hunt_values(rec: dict) -> dict[str, dict[str, list[str]]]:
     """{type: {refanged lower value: [source ids]}} for the record's indicators that are not hidden from hunts.
     Call records.apply_ioc_review(rec, ...) first so `hidden_from_hunts` is current."""
     out: dict[str, dict[str, set]] = {t: {} for t in IOC_HUNT_TYPES}
+    from ..corroboration import keep_for_hunt, low_trust_sids
+
+    low = low_trust_sids(rec.get("sources", []))
     for i in rec.get("iocs", []) or []:
         t = i.get("type")
-        if t not in out or i.get("hidden_from_hunts"):
-            continue
+        if t not in out or i.get("hidden_from_hunts") or not keep_for_hunt(i.get("source_ids"), low):
+            continue  # hidden by the analyst, or quarantined (only unverified D4 sources)
         v = refang(i.get("value", "")).lower()
         if v and _hunt_candidate(t, v):
             out[t].setdefault(v, set()).update(i.get("source_ids") or [])
@@ -1018,6 +1035,21 @@ def stage_iocs(ctx: Ctx):
                     m["contexts"].append(c)
     ctx.log(f"{len(merged)} unique indicators after refang + dedupe")
 
+    # The clients' own domains, hostnames and IP ranges are target assets, not IoCs: never enriched (that would send
+    # client infrastructure to third-party OSINT providers) and never hunted as malicious.
+    with SessionLocal() as db:
+        assets = AssetIndex.load(db)
+    target_assets = []
+    for k, m in list(merged.items()):
+        hit = assets.match(m["type"], m["value"])
+        if hit:
+            target_assets.append({"type": m["type"], "value": m["value"], **hit.as_dict(), "source_ids": sorted(m["source_ids"]),
+                                  "context": m["contexts"][0] if m["contexts"] else ""})
+            del merged[k]
+    if target_assets:
+        ctx.log(f"{len(target_assets)} client-owned value(s) kept as target assets, not IoCs: "
+                + ", ".join(sorted({t['value'] for t in target_assets})[:5]))
+
     # Publication date per vendor source, for the intel first-seen that expiry is counted from (seed text has none).
     published = {sid: ((ext.get(sid) or {}).get("fetch") or {}).get("published") or s.get("published")
                  for sid, s in sources.items() if s.get("origin") != "seed_text"}
@@ -1075,7 +1107,7 @@ def stage_iocs(ctx: Ctx):
     for i in out:
         counts[i["verdict"]] = counts.get(i["verdict"], 0) + 1
     ctx.log("Verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    return {"iocs": out, "providers": enabled}, f"{len(out)} IoCs"
+    return {"iocs": out, "providers": enabled, "target_assets": target_assets}, f"{len(out)} IoCs"
 
 
 # --------------------------------------------------------------------------- 9. Report build
@@ -1174,6 +1206,7 @@ def stage_report(ctx: Ctx):
             "threat_actors": ent["threat_actors"], "malware_tools": ent["malware_tools"], "attack_paths": attack_paths,
             "ioas": [{**x, "id": f"IOA-{i}"} for i, x in enumerate(ent["ioas"], 1)],
             "iocs": arts.get("iocs", {}).get("iocs", []),
+            "target_assets": arts.get("iocs", {}).get("target_assets", []),
             "detection_opportunities": opps, "log_sources_required": log_sources_req,
             "timeline": nar["timeline"], "sources": sources, "claims": nar["claims"], "conflicts": nar["conflicts"],
             "geography": nar["geography"], "study": nar["study"], "tags": [], "related_research_ids": prev.get("related_research_ids", []),

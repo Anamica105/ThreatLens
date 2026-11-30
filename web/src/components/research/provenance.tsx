@@ -87,14 +87,14 @@ export function SourceChips({ ids, sources, label = "From", empty, compact }: { 
         return (
           <span key={id} className={`inline-flex h-6 min-w-0 items-center overflow-hidden rounded-sm bg-chip text-[12px] font-medium text-chip-fg ${compact ? "max-w-[150px]" : "max-w-[240px]"}`}>
             <Tooltip content={s ? `${s.publisher} — ${s.title}` : `Source ${id}`}>
-              <Link href={wsHref(`?tab=sources#source-${id}`)} className="flex min-w-0 items-center gap-1 px-1.5 hover:bg-[var(--g-100)] dark:hover:bg-[#2E3440]">
+              <Link href={wsHref(`?tab=sources#source-${id}`)} className="flex min-w-0 items-center gap-1 px-1.5 hover:bg-[var(--g-100)] dark:hover:bg-[#1F2937]">
                 <span className="font-mono text-[11px] text-fg-muted">{id}</span>
                 <span className="truncate">{s?.publisher ?? "Unknown source"}</span>
               </Link>
             </Tooltip>
             {s?.url && !compact && (
               <a href={s.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${s.publisher} article`}
-                className="grid h-full w-5 shrink-0 place-items-center border-l border-[var(--border-subtle)] text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#2E3440]">
+                className="grid h-full w-5 shrink-0 place-items-center border-l border-[var(--border-subtle)] text-fg-muted hover:bg-[var(--g-100)] hover:text-fg dark:hover:bg-[#1F2937]">
                 <ExternalLink className="size-3" />
               </a>
             )}

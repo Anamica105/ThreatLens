@@ -52,7 +52,7 @@ flowchart LR
 | Stage | What happens | Problem it removes |
 |---|---|---|
 | **1 · Intake** | Parses the seed into entities (CVEs, actors, malware, keywords) and applies the run's settings: depth, look-back window, target workspaces and platforms, TLP. | No more guessing where to start or how to search. |
-| **2 · Source discovery** | Collects candidates from seed URLs, **19 allow-listed vendor and government feeds** (Microsoft, Mandiant, Unit 42, Talos, CrowdStrike, CISA, NCSC and others) and, optionally, Brave web search. Candidates are ranked by relevance and publisher reliability (Admiralty A to F), and syndicated copies are removed. | Finds the authoritative reporting without anyone opening 20 tabs. |
+| **2 · Source discovery** | Collects candidates from seed URLs, **19 allow-listed vendor and government publishers** (Microsoft, Mandiant, Unit 42, Talos, CrowdStrike, CISA, NCSC and others) and, optionally, Brave web search. Candidates are ranked by relevance and publisher reliability (Admiralty A to F), and syndicated copies are removed. Some publishers refuse automated requests from some networks; the run logs a feed that does not answer and carries on with the rest. | Finds the authoritative reporting without anyone opening 20 tabs. |
 | **3 · Per-article extraction** | Fetches each article (httpx + trafilatura, with headless Chromium for JavaScript-heavy pages) and extracts claims, behaviours and indicators, each with a quote. Private and internal addresses are blocked, so the fetcher can't be used for SSRF. | Reads the sources for you and keeps the evidence. |
 | **4 · Synthesis** | Merges the per-article notes into one record: executive summary, impact, actors, malware, vulnerabilities, industries, attack path, recommendations (immediate, short term, strategic). Claims that disagree between sources are flagged. | One coherent story instead of 10 overlapping blog posts. |
 | **5 · ATT&CK mapping** | Maps each procedure to a technique and tactic with an evidence quote, validated against the ATT&CK catalogue (bundled subset, or the full Enterprise matrix via **Settings → System → Sync now**). | Consistent, checkable TTP mapping. |
@@ -125,7 +125,7 @@ Every morning ThreatLens emails a digest of the threats that emerged overnight. 
 
 ```mermaid
 flowchart LR
-    A[06:30 UTC scheduler] --> B[Pull 19 vendor and<br/>government feeds]
+    A[06:30 UTC scheduler] --> B[Pull vendor and<br/>government feeds]
     B --> C[Keep last 36 h,<br/>tag CVEs / actors / malware]
     C --> D[Cluster articles<br/>about the same threat]
     D --> E[Rank and skip<br/>already-sent threats]
@@ -133,12 +133,37 @@ flowchart LR
     F --> G[Email digest<br/>+ IoC CSV per threat]
 ```
 
-**How it decides what's "emerging".** Articles that name the same CVE, actor or malware are merged into one threat, so a story covered by Microsoft, Unit 42 and CISA shows up once. Threats are ranked by:
-- how many publishers report it (corroboration),
-- whether it names a CVE,
-- whether a government source (CISA, NCSC) published it,
-- whether it names an actor or malware family,
+**How it decides what's "emerging".** Articles are merged into one threat (a *cluster*) when they share an identical CVE id, or when they name the same actor or malware family **and** their titles and other entities are at least 70% similar (cosine, the shared name itself not counted) within 48 hours. A story covered by Microsoft, Unit 42 and CISA shows up once. Threats are ranked by:
+- how many independent publishers report it (corroboration),
+- government sources (CISA, CISA KEV, NCSC, CERT-EU, ACSC), weighted higher,
+- a CISA KEV addition,
+- whether it names a CVE, actor or malware family,
 - how recent it is.
+
+**The Digest page** (sidebar → **Digest**) shows the same clusters live, without waiting for the email:
+- **Briefing banner:** a one-line summary of the last 24 h (*"84 blog articles clustered into 11 unique threats · 3 auto-researched overnight · 2 impact Acme Bank"*).
+- **One card per threat:** a **Covered by N sources** pill, a two-sentence summary taken from the sources, the CVEs, actors and malware, the clients whose technology stack matches, and a **Sources (N)** list.
+- **Start research:** passes every source URL to Source discovery, where they become S1–SN.
+- **Draft Ready · Open Research:** replaces Start research once a cluster has been auto-researched overnight, and shows the IoCs and hunts that run produced.
+
+Feeds are pulled into the database every `FEEDS_REFRESH_MINUTES` (60 by default).
+
+**Feed resilience.** The fetcher handles blocked or broken feeds in several ways:
+- It rotates browser and RSS-reader user agents and sends conditional requests (ETag / If-Modified-Since).
+- It retries with exponential backoff on 403, 429, 5xx and timeouts, and tries fallback URLs.
+- If every URL fails, it serves the last good copy for up to 48 h.
+- **CISA KEV** is read from its JSON feed, one entry per catalogue addition.
+- A host that doesn't resolve is reported as a DNS failure, not as an SSRF block. The SSRF guard itself is never relaxed.
+
+**Settings → Feeds** shows each feed as Healthy, Degraded or Failing, with its last successful sync and last error.
+
+**Overnight auto-research** (**Settings → Automation**, leads and admins). A rule triggers on any of four conditions:
+- a CISA KEV addition,
+- CVSS ≥ N,
+- corroboration by ≥ N sources,
+- a match with any client's tech stack.
+
+Each rule has hard caps: maximum runs per night, maximum tokens per run (enforced as that run's token budget), and a nightly token ceiling at which the rule pauses. It runs at its schedule (05:30 UTC by default) through the normal pipeline. Every record it produces is tagged **Auto-Researched Overnight** and placed **In review**, and is never published automatically. An example rule ships disabled. To turn scheduled auto-research off entirely, set `AUTORUN_ENABLED=false`.
 
 Anything sent in the last 7 days is skipped, so tomorrow's digest only contains what's new.
 

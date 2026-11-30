@@ -82,11 +82,11 @@ def test_new_regex_types_and_known_good_hashes():
 def test_expiry_math():
     now = datetime.now(timezone.utc)
     cfg = dict(osint.EXPIRY_DEFAULTS)
-    assert cfg["ipv4"] == 90 and cfg["domain"] == 180 and cfg["url"] == 90 and cfg["sha256"] is None
-    fs = now - timedelta(days=100)
-    assert osint.expires_at("ipv4", fs, cfg) == fs + timedelta(days=90)
+    assert cfg["ipv4"] == 14 and cfg["domain"] == 60 and cfg["url"] == 60 and cfg["sha256"] == 365
+    fs = now - timedelta(days=30)
+    assert osint.expires_at("ipv4", fs, cfg) == fs + timedelta(days=14)
     assert osint.is_expired("ipv4", fs, cfg) and not osint.is_expired("domain", fs, cfg)
-    assert osint.expires_at("sha256", fs, cfg) is None and not osint.is_expired("sha256", now - timedelta(days=5000), cfg)
+    assert osint.expires_at("sha256", fs, cfg) == fs + timedelta(days=365) and osint.is_expired("sha256", now - timedelta(days=400), cfg)
     assert osint.expires_at("ipv4", None, cfg) is None
     # intel first-seen = earliest of source publication dates and provider first-seen (VT epoch seconds)
     vt_epoch = int((now - timedelta(days=400)).timestamp())
@@ -95,13 +95,13 @@ def test_expiry_math():
     assert osint.intel_first_seen({}, ["2026-01-02"]) == datetime(2026, 1, 2, tzinfo=timezone.utc)
     assert osint.intel_first_seen({}, [(now + timedelta(days=30)).isoformat()]) is None  # future dates ignored
     # verdict: infra older than its configured age is expired; a custom age applies
-    assert osint.verdict("ipv4", {}, True, "A", now - timedelta(days=91), cfg) == "expired"
-    assert osint.verdict("ipv4", {}, True, "A", now - timedelta(days=91), {**cfg, "ipv4": 120}) == "malicious"
-    assert osint.verdict("sha256", {}, True, "A", now - timedelta(days=3000), cfg) == "malicious"
+    assert osint.verdict("ipv4", {}, True, "A", now - timedelta(days=15), cfg) == "expired"
+    assert osint.verdict("ipv4", {}, True, "A", now - timedelta(days=15), {**cfg, "ipv4": 120}) == "malicious"
+    assert osint.verdict("sha256", {}, True, "A", now - timedelta(days=3000), {**cfg, "sha256": None}) == "malicious"
 
     with TestClient(app) as c:
         d = c.get("/api/settings/ioc-expiry").json()
-        assert d["days"]["ipv4"] == 90 and d["defaults"]["domain"] == 180
+        assert d["days"]["ipv4"] == 14 and d["defaults"]["domain"] == 60
         assert c.put("/api/settings/ioc-expiry", json={"days": {"ipv4": 30}}, headers={"X-User": "nobody-analyst"}).status_code in (200, 403)
         h = {"X-User": "skapoor"}  # seeded lead
         r = c.put("/api/settings/ioc-expiry", json={"days": {"ipv4": 30, "sha256": None}}, headers=h)

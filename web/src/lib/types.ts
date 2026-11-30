@@ -1,3 +1,7 @@
+import type { ClientEnvironment } from "./client-assets";
+import type { CorroborationStatus, ReliabilityCode, SourceKind, SourceReliabilityTier } from "./sources";
+import type { IndustrySector, QueryDialect, TelemetryConnector } from "./sectors";
+
 export type Severity = "critical" | "high" | "medium" | "low" | "informational";
 export type ResearchStatus = "draft" | "running" | "in_review" | "published" | "archived" | "failed";
 export type ResultStatus = "confirmed" | "suspicious" | "no_evidence" | "not_applicable" | "pending";
@@ -10,6 +14,10 @@ export interface Workspace {
   id: string; name: string; industry: string; color: string; platforms: string[];
   field_mappings: Record<string, Record<string, string>>; log_sources: string[]; products: string[];
   branding: { primary?: string; disclaimer?: string; has_logo?: boolean }; default_tlp: string; research_count?: number;
+  /** Threat Radar / target-asset inventory, edited in Settings → Clients. Null until someone fills it in. */
+  environment?: ClientEnvironment | null;
+  /** Sector-first profile: all ThreatLens needs to rank threats for this client. */
+  sector?: IndustrySector | null; region?: string | null; dialect?: QueryDialect | null; telemetry_connector?: TelemetryConnector | null;
 }
 
 export interface Tactic { id: string; name: string; short: string; count?: number }
@@ -31,6 +39,8 @@ export interface ResearchSummary {
   result: { workspace_id: string; status: ResultStatus; summary: string } | null;
   results: { workspace_id: string; status: ResultStatus }[];
   created_at: string; updated_at: string; published_at: string | null; author: User | null; rail: Tactic[]; version: number; summary: string;
+  /** Set when an overnight auto-research rule produced this record (Settings → Automation). */
+  auto_research?: { rule_name: string; at: string; reasons: string[]; source_count: number } | null;
 }
 
 export interface Query {
@@ -66,6 +76,8 @@ export interface Source {
   id: string; url: string; title: string; publisher: string; published: string | null; last_modified: string | null;
   last_fetched: string | null; reliability: string; credibility: number; origin?: string; included: boolean; status: string;
   summary: string; counts: { claims: number; techniques: number; iocs: number; queries: number }; stale?: boolean; type?: string;
+  /** Read-time reliability (api/app/corroboration.py). */
+  tier?: SourceReliabilityTier; code?: ReliabilityCode; code_label?: string; source_kind?: SourceKind;
 }
 
 export interface Opportunity {
@@ -81,6 +93,8 @@ export interface Conflict {
 }
 
 export interface ResearchRecord {
+  /** Overnight auto-research provenance (app/autorun.py). */
+  auto_research?: { rule_id: string; rule_name: string; at: string; reasons: string[]; cluster_id: string; source_count: number; tokens: number } | null;
   title: string; status: ResearchStatus; tlp: Tlp; classification: string[]; severity: Severity; confidence: string;
   executive_summary: string;
   impact: { severity: Severity; business_impact: string; cia: { confidentiality: boolean; integrity: boolean; availability: boolean }; blast_radius: string };
@@ -98,7 +112,9 @@ export interface ResearchRecord {
   iocs: IocRow[]; detection_opportunities: Opportunity[];
   log_sources_required: ({ data_source: string; label: string } & Record<string, string>)[];
   timeline: { date: string; event: string; source_ids: string[] }[]; sources: Source[];
-  claims: { statement: string; source_ids: string[]; status: string }[]; conflicts: Conflict[]; geography: string[];
+  claims: { statement: string; source_ids: string[]; status: string; single_source_unverified?: boolean }[];
+  /** Read-time corroboration gate (api/app/corroboration.py). */
+  corroboration?: CorroborationStatus; conflicts: Conflict[]; geography: string[];
   study: { background: string; how_it_works: string; kill_chain_narrative: string; remember: string[] };
   tags: string[]; related_research_ids: string[]; affected_technologies: string[];
   applicability?: { workspace_id: string; status: string; reason: string }[];

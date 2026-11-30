@@ -5,6 +5,7 @@ import { utc } from "@/lib/format";
 import type { Conflict, Source } from "@/lib/types";
 import { SourceRating } from "../ui/badges";
 import { Toggle } from "../ui/forms";
+import { ReliabilityBadge } from "../ui/reliability";
 
 /** Source card (design.md 18.4). */
 export function SourceCard({ s, conflicts, editable, onToggle }:
@@ -25,7 +26,10 @@ export function SourceCard({ s, conflicts, editable, onToggle }:
             </a>
           ) : <p className="mt-1 text-[14px]">{s.title}</p>}
         </div>
-        <SourceRating reliability={s.reliability} credibility={s.credibility} />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {s.code ? <ReliabilityBadge code={s.code} label={s.code_label} /> : <SourceRating reliability={s.reliability} credibility={s.credibility} />}
+          {s.tier === "tier1_verified" && <span className="text-caption text-fg-muted">Tier 1 · Verified</span>}
+        </div>
       </div>
       <p className="mt-2 text-caption text-fg-muted">
         Published {s.published ?? "—"} · Updated {s.last_modified ?? "—"} · Fetched {s.last_fetched ? utc(s.last_fetched, false) : "—"}

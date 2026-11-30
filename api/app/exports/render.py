@@ -66,14 +66,48 @@ def pdf(vm: dict) -> bytes:
     return html_to_pdf(report_html(vm), vm["client"], tlp, f"{vm['r'].id} · {vm['client']}")
 
 
+def persona_html(vm: dict, persona: str) -> str:
+    from . import personas
+
+    return _env.get_template("persona.html").render(**personas.build(vm, persona))
+
+
+def persona_pdf(vm: dict, persona: str) -> bytes:
+    from .personas import PERSONAS
+
+    return html_to_pdf(persona_html(vm, persona), vm["client"], f"TLP:{vm['tlp']}", f"{vm['r'].id} · {PERSONAS[persona]['label']}")
+
+
 def record_json(vm: dict) -> bytes:
     rec = {k: v for k, v in vm["rec"].items() if not k.startswith("_")}
     return json.dumps(rec, indent=2, ensure_ascii=False, default=str).encode()
 
 
+# Spreadsheet formula injection (CWE-1236): IoC context, titles and reputation text come from untrusted articles and
+# inbound email. A cell starting with one of these characters is evaluated as a formula by Excel / Sheets (HYPERLINK
+# exfiltration, DDE). Prefixing a quote makes the spreadsheet show it as text; CSV consumers that strip it are unaffected.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sheet_safe(v):
+    """A value that a spreadsheet will display as text, never evaluate."""
+    if isinstance(v, str) and v.startswith(FORMULA_PREFIXES):
+        return "'" + v
+    return v
+
+
+class _SafeWriter:
+    """csv.writer that neutralises formula-like cells."""
+    def __init__(self, buf):
+        self._w = csv.writer(buf)
+
+    def writerow(self, row):
+        self._w.writerow([sheet_safe(v) for v in row])
+
+
 def iocs_csv(vm: dict) -> bytes:
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = _SafeWriter(buf)
     w.writerow(["research_id", "type", "value_defanged", "verdict", "role", "context", "sources", "reputation"])
     for i in vm["rec"].get("iocs", []):
         w.writerow([vm["r"].id, i["type"], i["value"], i.get("verdict", ""), i.get("role", ""), i.get("context", ""),
@@ -83,7 +117,7 @@ def iocs_csv(vm: dict) -> bytes:
 
 def queries_csv(vm: dict) -> bytes:
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = _SafeWriter(buf)
     # `query` is the copy-paste-ready text: the chosen workspace's field mappings are applied server-side and `lint` is
     # re-run on it. `workspace_mapping` names the workspace when its mappings changed the query.
     w.writerow(["research_id", "query_id", "group", "type", "platform", "title", "status", "provenance", "source_ids", "techniques",
@@ -334,7 +368,10 @@ def period_xlsx(rows: list[dict], ttp_rows: list[dict], ioc_rows: list[dict], qu
         for c in ws[1]:
             c.fill, c.font = head_fill, head_font
         for row in data:
-            ws.append([row.get(h.lower().replace(" ", "_"), "") for h in headers])
+            ws.append([sheet_safe(row.get(h.lower().replace(" ", "_"), "")) for h in headers])
+            for c in ws[ws.max_row]:
+                if c.data_type == "f":  # openpyxl turns any "=..." string into a formula; keep it as text
+                    c.data_type = "s"
         for i, h in enumerate(headers, 1):
             width = max([len(str(h))] + [len(str(r.get(h.lower().replace(" ", "_"), ""))) for r in data[:200]]) + 2
             ws.column_dimensions[get_column_letter(i)].width = min(60, width)
@@ -351,7 +388,7 @@ def period_xlsx(rows: list[dict], ttp_rows: list[dict], ioc_rows: list[dict], qu
     sheet(wb.create_sheet("Queries"), ["Research ID", "Query ID", "Type", "Platform", "Title", "Status"], query_rows)
     info = wb.create_sheet("About")
     for k, v in meta.items():
-        info.append([k, str(v)])
+        info.append([k, sheet_safe(str(v))])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -362,7 +399,7 @@ def period_csv(rows: list[dict]) -> bytes:
     if rows:
         w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
         w.writeheader()
-        w.writerows(rows)
+        w.writerows([{k: sheet_safe(v) for k, v in r.items()} for r in rows])
     return buf.getvalue().encode("utf-8-sig")
 
 
