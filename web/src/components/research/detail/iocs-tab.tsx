@@ -17,7 +17,8 @@ import { Checkbox, Field, Input, Textarea } from "../../ui/forms";
 import { Dialog, Drawer, Menu, Tooltip } from "../../ui/overlay";
 import { IocValue } from "../ioc-value";
 import { SourceChips } from "../provenance";
-import type { DetailProps } from "./common";
+import { tacticScope, type DetailProps } from "./common";
+import { TacticFilterChip } from "../kill-chain";
 
 /* ------------------------------------------------------------------ types (API: PATCH /api/research/{id}/iocs) */
 
@@ -83,7 +84,7 @@ export function changesText(changes: IocReviewResponse["changes"]) {
 type Pending = { items: ReviewedIoc[]; verdict: ReviewVerdict };
 const ACTION_LABEL: Record<ReviewVerdict, string> = { false_positive: "Mark false positive", benign: "Mark benign", suspicious: "Mark suspicious", malicious: "Mark malicious" };
 
-export function IocsTab({ d, ws, reload, canEdit }: DetailProps) {
+export function IocsTab({ d, ws, reload, canEdit, tacticFilter, setTacticFilter }: DetailProps) {
   const rec = d.record;
   const iocs = rec.iocs as unknown as ReviewedIoc[];
   const includeExpired = !!(rec as unknown as { ioc_review?: { include_expired?: boolean } }).ioc_review?.include_expired;
@@ -102,7 +103,10 @@ export function IocsTab({ d, ws, reload, canEdit }: DetailProps) {
   const [busy, setBusy] = useState(false);
 
   const hiddenCount = iocs.filter((i) => isHidden(i, includeExpired)).length;
-  const rows = iocs.filter((i) => (!types.length || types.includes(i.type))
+  // Kill-chain filter: IoCs are not tied to techniques, so keep those reported by the sources that described this tactic.
+  const scope = tacticScope(rec as unknown as Parameters<typeof tacticScope>[0], tacticFilter);
+  const rows = iocs.filter((i) => (!scope || (i.source_ids ?? []).some((sid) => scope.sources.has(sid)))
+    && (!types.length || types.includes(i.type))
     && (hiddenOnly ? isHidden(i, includeExpired) : (!verdicts.length || verdicts.includes(i.verdict)))
     && (!q || refang(i.value).toLowerCase().includes(refang(q).toLowerCase())));
   const key = (i: ReviewedIoc) => i.type + "|" + i.value;
@@ -151,6 +155,10 @@ export function IocsTab({ d, ws, reload, canEdit }: DetailProps) {
   const cur = open !== null ? rows[open] : null;
   return (
     <div>
+      {tacticFilter && (
+        <TacticFilterChip tactic={d.rail.find((t) => t.id === tacticFilter)} count={rows.length} total={iocs.length}
+          noun="indicators (from sources that reported this tactic)" onClear={() => setTacticFilter?.(null)} />
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Input inputSize="md" className="w-full sm:w-64" prefixIcon={<Search />} placeholder="Filter indicators" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter indicators" />
         <FilterButton label="Type" values={types} onChange={setTypes} options={Array.from(new Set(iocs.map((i) => i.type))).map((t) => ({ value: t, label: IOC_TYPE_LABEL[t] ?? t, count: iocs.filter((i) => i.type === t).length }))} />

@@ -1399,7 +1399,11 @@ EXPORTS = {
     "pdf": ("application/pdf", "pdf"), "html": ("text/html; charset=utf-8", "html"), "email": ("text/html; charset=utf-8", "html"),
     "eml": ("message/rfc822", "eml"), "pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"),
     "json": ("application/json", "json"), "iocs_csv": ("text/csv; charset=utf-8", "csv"), "queries_csv": ("text/csv; charset=utf-8", "csv"),
+    # Persona exports (app/exports/personas.py): PDF, and HTML for preview.
+    **{p: ("application/pdf", "pdf") for p in ("ciso_brief", "soc_hunt_pack", "it_remediation")},
+    **{f"{p}_html": ("text/html; charset=utf-8", "html") for p in ("ciso_brief", "soc_hunt_pack", "it_remediation")},
 }
+PERSONA_LABEL = {"ciso_brief": "CISO brief", "soc_hunt_pack": "SOC hunt pack", "it_remediation": "IT remediation advisory"}
 
 
 @router.get("/{rid}/export/{fmt}")
@@ -1418,20 +1422,25 @@ def export(rid: str, fmt: str, db: Session = Depends(get_db), user: User = Depen
             "pdf": lambda: render.pdf(vm), "html": lambda: render.report_html(vm).encode(), "email": lambda: render.email_html(vm).encode(),
             "eml": lambda: render.eml(vm), "pptx": lambda: render.pptx(vm), "json": lambda: render.record_json(vm),
             "iocs_csv": lambda: render.iocs_csv(vm), "queries_csv": lambda: render.queries_csv(vm),
+            **{p: (lambda p=p: render.persona_pdf(vm, p)) for p in PERSONA_LABEL},
+            **{f"{p}_html": (lambda p=p: render.persona_html(vm, p).encode()) for p in PERSONA_LABEL},
         }[fmt]()
     except render.ExportRefused as e:
         raise HTTPException(403, str(e))
     except Exception as e:  # noqa: BLE001 - e.g. Chromium missing for PDF
-        if fmt == "pdf":
+        if fmt == "pdf" or fmt in PERSONA_LABEL:
             raise HTTPException(500, f"PDF rendering failed ({e}). Run 'python -m playwright install chromium' on the API host.")
         raise
     mime, ext = EXPORTS[fmt]
     suffix = {"iocs_csv": "-iocs", "queries_csv": "-queries", "email": "-email"}.get(fmt, "")
+    if fmt.removesuffix("_html") in PERSONA_LABEL:
+        suffix = "-" + fmt.removesuffix("_html").replace("_", "-")
     name = f"{rid}{('-' + ws) if ws and ws != 'all' else ''}{suffix}.{ext}"
-    if not inline or fmt not in ("html", "email"):
+    if not inline or not (fmt in ("html", "email") or fmt.endswith("_html")):
         db.add(ExportLog(research_id=rid, workspace_id=ws, format=fmt, user_id=user.id, file_name=name))
         label = {"pdf": "PDF", "html": "HTML", "email": "email HTML", "eml": "email draft", "pptx": "2-slide PPT", "json": "JSON",
-                 "iocs_csv": "IoCs CSV", "queries_csv": "queries CSV"}[fmt]
+                 "iocs_csv": "IoCs CSV", "queries_csv": "queries CSV",
+                 **PERSONA_LABEL, **{f"{k}_html": f"{v} (HTML)" for k, v in PERSONA_LABEL.items()}}[fmt]
         ws_name = (db.get(Workspace, ws).name if ws and ws != "all" and db.get(Workspace, ws) else "all workspaces")
         log_activity(db, rid, "exported", f"Exported {rid} as {label} ({ws_name})", user.id, format=fmt, workspace_id=ws)
         db.commit()
