@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Briefcase, ChevronDown, Copy, Crosshair, Download, FileJson, FileSpreadsheet, FileText, Mail, Presentation, RotateCcw, Send, Upload, Undo2, Wrench } from "lucide-react";
+import { Archive, Briefcase, ChevronDown, Copy, Crosshair, FlaskConical, Download, FileJson, FileSpreadsheet, FileText, Mail, Presentation, RotateCcw, Send, Upload, Undo2, Wrench } from "lucide-react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useWsHref } from "@/components/providers";
@@ -222,6 +222,7 @@ export default function ResearchDetailPage() {
               )}
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <RunDetailsButton runId={d.run?.id} researchId={d.id} />
+                <ButtonLink icon={<FlaskConical />} href={wsHref(`/attack-lab?study=${encodeURIComponent(d.title)}&research=${d.id}`)}>Send to Attack Lab</ButtonLink>
                 <Button icon={<RotateCcw />} onClick={() => setRerunOpen(true)} disabled={!!d.run?.active}>Re-run</Button>
                 <Button icon={<Mail />} onClick={() => doExport("email")} disabled={d.tlp === "RED"} disabledReason="TLP:RED reports cannot be emailed">Email</Button>
                 <ButtonGroup>

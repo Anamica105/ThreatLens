@@ -33,7 +33,7 @@ export function DossierPanels({ d }: { d?: Dossier }) {
                   <span title={t.date ? utc(t.date) : ""}>{t.date ? utc(t.date, false) : "—"}</span>
                   <span className="font-mono">{t.research_id}</span>
                   <Badge tone="neutral">{t.status.replace("_", " ")}</Badge>
-                  {t.auto && <Badge tone="accent"><MoonStar className="size-3" />overnight</Badge>}
+                  {t.auto && <Badge tone="accent"><MoonStar className="mr-0.5 inline size-3 align-[-2px]" />overnight</Badge>}
                 </div>
                 <Link href={wsHref(`/research/${t.research_id}`)} className="text-[14px] font-semibold hover:underline">{t.title}</Link>
                 {t.workspaces.length > 0 && <div className="text-caption text-fg-muted">{t.workspaces.join(", ")}</div>}

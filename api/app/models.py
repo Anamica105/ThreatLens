@@ -98,6 +98,25 @@ class AutoRunRule(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class AttackLabEntry(Base):
+    """A user-generated Attack Lab walkthrough (app/attack_lab_gen.py). Curated entries live in code (app/attack_lab.py)."""
+    __tablename__ = "attack_lab_entry"
+    slug: Mapped[str] = mapped_column(String(80), primary_key=True)
+    query: Mapped[str] = mapped_column(Text)
+    query_key: Mapped[str] = mapped_column(String(400), index=True)
+    research_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    state: Mapped[str] = mapped_column(String(10), default="pending")  # pending | ready | failed
+    mode: Mapped[str | None] = mapped_column(String(10), nullable=True)  # template | llm
+    data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verified_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Research(Base):
     __tablename__ = "research"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)

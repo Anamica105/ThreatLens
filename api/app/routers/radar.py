@@ -177,11 +177,37 @@ def clear_environment(wid: str, db: Session = Depends(get_db), user: User = Depe
 # ------------------------------------------------------------------ Attack Lab
 
 
-@router.get("/attack-lab")
-def attack_lab_list():
+def _lab_entry(db: Session, slug: str) -> dict | None:
+    """Curated entry (code) or a generated one (attack_lab_entry row), as a v2 dict with origin / verified / generation."""
     from .. import attack_lab
+    from ..models import AttackLabEntry
 
-    return {"stages": [{"id": k, "label": v} for k, v in attack_lab.STAGES], "entries": [attack_lab.summary(e) for e in attack_lab.ENTRIES]}
+    if slug in attack_lab.BY_SLUG:
+        return attack_lab.BY_SLUG[slug]
+    row = db.get(AttackLabEntry, slug)
+    if row is None:
+        return None
+    if row.state != "ready" or not row.data:
+        return {"slug": row.slug, "title": row.title, "origin": "generated", "verified": False, "state": row.state, "error": row.error,
+                "generation": {"query": row.query, "state": row.state, "created_by": row.created_by, "created_at": row.created_at.isoformat()}}
+    return {**row.data, "origin": "generated", "verified": row.verified, "verified_by": row.verified_by, "state": "ready",
+            "generation": {**(row.data.get("generation") or {}), "state": "ready"}}
+
+
+@router.get("/attack-lab")
+def attack_lab_list(db: Session = Depends(get_db)):
+    from .. import attack_lab
+    from ..models import AttackLabEntry
+
+    gen = []
+    for row in db.query(AttackLabEntry).order_by(AttackLabEntry.created_at.desc()).limit(200).all():
+        e = _lab_entry(db, row.slug)
+        gen.append(attack_lab.summary(e) if e.get("state") == "ready" else
+                   {"slug": row.slug, "title": row.title, "origin": "generated", "verified": False, "state": row.state, "error": row.error,
+                    "cves": [], "sectors": [], "severity": "medium", "techniques": [], "status": row.state, "summary": "",
+                    "generation": e["generation"]})
+    return {"stages": [{"id": k, "label": v} for k, v in attack_lab.STAGES],
+            "entries": gen + [attack_lab.summary(e) | {"state": "ready"} for e in attack_lab.ENTRIES]}
 
 
 @router.get("/attack-lab/{slug}")
@@ -189,11 +215,54 @@ def attack_lab_entry(slug: str, db: Session = Depends(get_db)):
     from .. import attack_lab
     from ..models import ActiveThreat
 
-    e = attack_lab.BY_SLUG.get(slug)
+    e = _lab_entry(db, slug)
     if e is None:
         raise HTTPException(404, "Attack Lab entry not found")
+    if e.get("state", "ready") != "ready":
+        return e
     tid = attack_lab.to_active_threat(e)["id"]
-    return {**attack_lab.detail(e), "radar_threat_id": tid if db.get(ActiveThreat, tid) else None}
+    return {**attack_lab.detail(e), "state": "ready", "radar_threat_id": tid if db.get(ActiveThreat, tid) else None}
+
+
+class StudyIn(BaseModel):
+    query: str = Field(min_length=3, max_length=500)
+    research_id: str | None = None
+
+
+@router.post("/attack-lab/generate", status_code=202)
+def attack_lab_generate(body: StudyIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Build a visual walkthrough for any threat name, CVE, malware family, blog URL or research record. Any role."""
+    from .. import attack_lab_gen
+
+    row = attack_lab_gen.start(db, body.query, user.id, body.research_id)
+    return {"slug": row.slug, "state": row.state}
+
+
+def _generated_row(db: Session, slug: str, user: User):
+    from ..models import AttackLabEntry
+
+    _require_workspace_admin(user)  # leads and admins curate the shared library
+    row = db.get(AttackLabEntry, slug)
+    if row is None:
+        raise HTTPException(404, "Only generated walkthroughs can be verified or deleted")
+    return row
+
+
+@router.post("/attack-lab/{slug}/verify")
+def attack_lab_verify(slug: str, verified: bool = True, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    row = _generated_row(db, slug, user)
+    if row.state != "ready":
+        raise HTTPException(409, "Only a ready walkthrough can be verified")
+    row.verified, row.verified_by = verified, user.id if verified else None
+    db.commit()
+    return {"slug": slug, "verified": row.verified}
+
+
+@router.delete("/attack-lab/{slug}", status_code=204)
+def attack_lab_delete(slug: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    row = _generated_row(db, slug, user)
+    db.delete(row)
+    db.commit()
 
 
 @router.post("/attack-lab/{slug}/operationalize")
@@ -202,9 +271,9 @@ def attack_lab_operationalize(slug: str, db: Session = Depends(get_db), user: Us
     from .. import attack_lab
     from ..models import ActiveThreat
 
-    e = attack_lab.BY_SLUG.get(slug)
-    if e is None:
-        raise HTTPException(404, "Attack Lab entry not found")
+    e = _lab_entry(db, slug)
+    if e is None or e.get("state", "ready") != "ready":
+        raise HTTPException(404, "Attack Lab entry not found or not ready")
     t = attack_lab.to_active_threat(e)
     row = db.get(ActiveThreat, t["id"])
     now = datetime.now(timezone.utc)

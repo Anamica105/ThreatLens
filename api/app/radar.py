@@ -47,6 +47,7 @@ TECHNOLOGIES: dict[str, dict] = {
     "vpn": {"label": "Remote-access VPN", "keywords": ["vpn"]},
     "android": {"label": "Android devices", "keywords": ["android"]},
     "mobile-banking": {"label": "Mobile banking app", "keywords": ["mobile banking"]},
+    "sap-netweaver": {"label": "SAP NetWeaver", "keywords": ["netweaver", "sap portal"]},
 }
 
 LOG_CATEGORIES: dict[str, str] = {
@@ -658,7 +659,10 @@ _RESULT_TO_HUNT = {"suspicious": "suspicious", "confirmed": "suspicious", "no_ev
 
 def _hunt_index(db: Session, threats: list[ActiveThreat]) -> dict[tuple[str, str], dict]:
     """(threat id, workspace id) -> hunt status from the newest non-archived research run naming one of the threat's CVEs."""
-    cves = {c: t.id for t in threats for c in t.cves or []}
+    cves: dict[str, list[str]] = {}
+    for t in threats:  # several threats can share a CVE (e.g. a seeded threat and its Attack Lab walkthrough)
+        for c in t.cves or []:
+            cves.setdefault(c, []).append(t.id)
     if not cves:
         return {}
     rows = (db.query(Research).filter(Research.status != "archived")
@@ -668,10 +672,10 @@ def _hunt_index(db: Session, threats: list[ActiveThreat]) -> dict[tuple[str, str
     out: dict[tuple[str, str], dict] = {}
     for r in rows:
         text = f"{r.seed} {r.title}"
-        for cve, tid in cves.items():
+        for cve, tids in cves.items():
             if cve not in text:
                 continue
-            for wid in r.workspace_ids or []:
+            for tid, wid in ((t, w) for t in tids for w in r.workspace_ids or []):
                 if (tid, wid) in out:
                     continue
                 res = results.get((r.id, wid))

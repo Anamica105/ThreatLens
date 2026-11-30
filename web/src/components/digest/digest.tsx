@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronDown, ExternalLink, FileCheck2, Landmark, Layers, Loader2, MoonStar, Play, ShieldAlert } from "lucide-react";
+import { ChevronDown, ExternalLink, FileCheck2, FlaskConical, Landmark, Layers, Loader2, MoonStar, Play, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useWsHref } from "../providers";
@@ -63,7 +63,7 @@ export function ClusterCard({ c, rank, defaultOpen = false }: { c: DigestCluster
             <Pill tone={c.source_count > 1 ? "accent" : "muted"} icon={<Layers />}>Covered by {c.source_count} source{c.source_count === 1 ? "" : "s"}</Pill>
             {c.kev && <Badge tone="danger">CISA KEV</Badge>}
             {c.government.filter((g) => g !== "CISA KEV").map((g) => (
-              <Badge key={g} tone="info"><Landmark className="size-3" />{g}</Badge>
+              <Badge key={g} tone="info"><Landmark className="mr-0.5 inline size-3 align-[-2px]" />{g}</Badge>
             ))}
             {c.independent_vendors > 1 && <span className="text-caption text-fg-muted">{c.independent_vendors} independent publishers</span>}
           </div>
@@ -106,6 +106,7 @@ export function ClusterCard({ c, rank, defaultOpen = false }: { c: DigestCluster
           <ChevronDown className={clsx("size-4 transition-transform", open && "rotate-180")} />Sources ({c.source_count})
         </button>
         <div className="flex-1" />
+        <ButtonLink href={wsHref(`/attack-lab?study=${encodeURIComponent(c.cves[0] ?? c.title)}`)} icon={<FlaskConical />}>Send to Attack Lab</ButtonLink>
         {ready ? (
           <ButtonLink href={wsHref(`/research/${ar.research_id}`)} icon={<FileCheck2 />}
             className="!border-transparent !bg-[var(--success)] !text-white hover:!opacity-90">
@@ -149,7 +150,7 @@ export function ClusterRow({ c, rank }: { c: DigestCluster; rank: number }) {
         <span className="text-caption font-semibold text-fg-muted tabular">#{rank}</span>
         <Pill tone={c.source_count > 1 ? "accent" : "muted"} icon={<Layers />}>{c.source_count}</Pill>
         {c.kev && <Badge tone="danger">KEV</Badge>}
-        {c.government.some((g) => g !== "CISA KEV") && <Badge tone="info"><Landmark className="size-3" />Gov</Badge>}
+        {c.government.some((g) => g !== "CISA KEV") && <Badge tone="info"><Landmark className="mr-0.5 inline size-3 align-[-2px]" />Gov</Badge>}
         {c.auto_research && <Badge tone={c.auto_research.status === "in_review" || c.auto_research.status === "published" ? "success" : "accent"}>Draft ready</Badge>}
         <span className="ml-auto shrink-0 text-caption text-fg-muted">{relative(c.newest)}</span>
       </span>
