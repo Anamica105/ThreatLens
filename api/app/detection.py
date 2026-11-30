@@ -17,12 +17,14 @@ PLATFORMS: list[dict] = [
     {"id": "spl", "name": "Splunk SPL", "short": "SPL", "vendor": "Splunk"},
     {"id": "kql_sentinel", "name": "Microsoft Sentinel KQL", "short": "KQL", "vendor": "Microsoft Sentinel"},
     {"id": "kql_defender", "name": "Defender XDR KQL", "short": "KQL (MDE)", "vendor": "Microsoft Defender XDR"},
-    {"id": "cql", "name": "CrowdStrike CQL", "short": "CQL", "vendor": "CrowdStrike"},
-    {"id": "s1ql", "name": "SentinelOne S1QL / PowerQuery", "short": "S1QL", "vendor": "SentinelOne"},
+    {"id": "cql", "name": "CrowdStrike LogScale", "short": "LogScale", "vendor": "CrowdStrike"},
+    {"id": "s1ql", "name": "SentinelOne (S1QL 2.0)", "short": "S1QL 2.0", "vendor": "SentinelOne"},
     {"id": "xql", "name": "Cortex XQL", "short": "XQL", "vendor": "Palo Alto Cortex"},
+    {"id": "eql", "name": "Elastic EQL", "short": "EQL", "vendor": "Elastic"},
     {"id": "esql", "name": "Elastic ES|QL", "short": "ES|QL", "vendor": "Elastic"},
     {"id": "yaral", "name": "Google SecOps YARA-L", "short": "YARA-L", "vendor": "Google SecOps"},
-    {"id": "aql", "name": "QRadar AQL", "short": "AQL", "vendor": "IBM QRadar"},
+    {"id": "aql", "name": "IBM QRadar (AQL)", "short": "AQL", "vendor": "IBM QRadar"},
+    {"id": "sumo", "name": "Sumo Logic", "short": "Sumo", "vendor": "Sumo Logic"},
     {"id": "sigma", "name": "Sigma", "short": "Sigma", "vendor": "Sigma"},
 ]
 PLATFORM_IDS = [p["id"] for p in PLATFORMS]
@@ -46,39 +48,39 @@ LOG_SOURCES: dict[str, dict[str, str]] = {
     "process_creation": {"windows": "4688 (with command line), Sysmon 1", "spl": "Sysmon EID 1 / Endpoint.Processes",
                          "kql_sentinel": "SecurityEvent 4688", "kql_defender": "DeviceProcessEvents", "cql": "ProcessRollup2",
                          "s1ql": "Process Creation", "xql": "xdr_data (PROCESS)", "esql": "logs-endpoint.events.process",
-                         "yaral": "PROCESS_LAUNCH", "aql": "Sysmon / 4688 events", "sigma": "category: process_creation"},
+                         "yaral": "PROCESS_LAUNCH", "aql": "Sysmon / 4688 events", "sigma": "category: process_creation", "eql": "process (Elastic Defend)", "sumo": "Sysmon EID 1"},
     "file_event": {"windows": "Sysmon 11", "spl": "Sysmon EID 11 / Endpoint.Filesystem", "kql_sentinel": "DeviceFileEvents",
                    "kql_defender": "DeviceFileEvents", "cql": "NewScriptWritten, PeFileWritten", "s1ql": "File Creation",
                    "xql": "xdr_data (FILE)", "esql": "logs-endpoint.events.file", "yaral": "FILE_CREATION",
-                   "aql": "Sysmon EID 11", "sigma": "category: file_event"},
+                   "aql": "Sysmon EID 11", "sigma": "category: file_event", "eql": "file (Elastic Defend)", "sumo": "Sysmon EID 11"},
     "web": {"windows": "IIS W3C logs (Referer, UA enabled)", "spl": "ms:iis:auto / Web", "kql_sentinel": "W3CIISLog",
             "kql_defender": "— (needs IIS log ingestion)", "cql": "— (needs log ingestion)", "s1ql": "— (needs log ingestion)",
             "xql": "— (needs log ingestion)", "esql": "logs-iis.access", "yaral": "NETWORK_HTTP", "aql": "IIS DSM",
-            "sigma": "category: webserver"},
+            "sigma": "category: webserver", "eql": "web (IIS integration)", "sumo": "— (needs IIS field extraction)"},
     "network": {"windows": "Sysmon 3", "spl": "Sysmon EID 3 / Network_Traffic", "kql_sentinel": "CommonSecurityLog",
                 "kql_defender": "DeviceNetworkEvents", "cql": "NetworkConnectIP4", "s1ql": "IP Connect",
                 "xql": "xdr_data (NETWORK)", "esql": "logs-endpoint.events.network", "yaral": "NETWORK_CONNECTION",
-                "aql": "Firewall / flow events", "sigma": "category: network_connection"},
+                "aql": "Firewall / flow events", "sigma": "category: network_connection", "eql": "network (Elastic Defend)", "sumo": "Sysmon EID 3"},
     "dns": {"windows": "Sysmon 22", "spl": "Sysmon EID 22 / Network_Resolution", "kql_sentinel": "DnsEvents",
             "kql_defender": "DeviceNetworkEvents (RemoteUrl)", "cql": "DnsRequest", "s1ql": "DNS Resolved",
             "xql": "xdr_data (NETWORK dns)", "esql": "logs-endpoint.events.network (dns)", "yaral": "NETWORK_DNS",
-            "aql": "DNS events", "sigma": "category: dns_query"},
+            "aql": "DNS events", "sigma": "category: dns_query", "eql": "network / dns (Elastic Defend)", "sumo": "Sysmon EID 22"},
     "registry": {"windows": "Sysmon 13", "spl": "Sysmon EID 13 / Endpoint.Registry", "kql_sentinel": "DeviceRegistryEvents",
                  "kql_defender": "DeviceRegistryEvents", "cql": "RegGenericValueUpdate", "s1ql": "Registry Value Modified",
                  "xql": "xdr_data (REGISTRY)", "esql": "logs-endpoint.events.registry", "yaral": "REGISTRY_MODIFICATION",
-                 "aql": "Sysmon EID 13", "sigma": "category: registry_set"},
+                 "aql": "Sysmon EID 13", "sigma": "category: registry_set", "eql": "registry (Elastic Defend)", "sumo": "Sysmon EID 13"},
     "scheduled_task": {"windows": "4698, 5136", "spl": "WinEventLog 4698/5136 / Change", "kql_sentinel": "SecurityEvent 4698/5136",
                        "kql_defender": "DeviceEvents", "cql": "ScheduledTaskRegistered", "s1ql": "Task Register",
                        "xql": "xdr_data (EVENT_LOG)", "esql": "logs-system.security", "yaral": "SCHEDULED_TASK_CREATION",
-                       "aql": "Windows 4698", "sigma": "service: security"},
+                       "aql": "Windows 4698", "sigma": "service: security", "eql": "— (use ES|QL on logs-system.security)", "sumo": "Windows 4698"},
     "file_hash": {"windows": "Sysmon 1/11 (Hashes)", "spl": "Sysmon EID 1 Hashes", "kql_sentinel": "DeviceFileEvents",
                   "kql_defender": "DeviceFileEvents / DeviceProcessEvents", "cql": "ProcessRollup2 SHA256HashData",
                   "s1ql": "tgt.file.sha256", "xql": "xdr_data action_file_sha256", "esql": "file.hash.sha256",
-                  "yaral": "target.file.sha256", "aql": "SHA256 Hash property", "sigma": "category: process_creation (Hashes)"},
+                  "yaral": "target.file.sha256", "aql": "SHA256 Hash property", "sigma": "category: process_creation (Hashes)", "eql": "any (file.hash.sha256)", "sumo": "Sysmon Hashes"},
     "vuln_mgmt": {"windows": "Software inventory", "spl": "Vulnerability scanner index", "kql_sentinel": "DeviceTvmSoftwareVulnerabilities",
                   "kql_defender": "DeviceTvmSoftwareVulnerabilities", "cql": "Spotlight vulnerabilities", "s1ql": "Application inventory",
                   "xql": "Host inventory", "esql": "Vulnerability index", "yaral": "Asset context", "aql": "QRadar Vulnerability Manager",
-                  "sigma": "n/a"},
+                  "sigma": "n/a", "eql": "Vulnerability index", "sumo": "Vulnerability source"},
 }
 
 # ---- field dictionaries for translation ----
@@ -91,9 +93,13 @@ F = {
         "kql_defender": {"parent_image": "InitiatingProcessFileName", "image": "FileName", "command_line": "ProcessCommandLine",
                          "grandparent_image": "InitiatingProcessParentFileName"},
         "cql": {"parent_image": "ParentBaseFileName", "image": "FileName", "command_line": "CommandLine", "grandparent_image": "GrandParentBaseFileName"},
-        "s1ql": {"parent_image": "src.process.name", "image": "tgt.process.name", "command_line": "tgt.process.cmdline", "grandparent_image": "src.process.parent.name"},
+        # S1QL 2.0: in a Process Creation event the new process is tgt.process.*, its parent src.process.* (no 1.0 names)
+        "s1ql": {"parent_image": "src.process.image.path", "image": "tgt.process.image.path", "command_line": "tgt.process.cmdline",
+                 "grandparent_image": "src.process.parent.image.path"},
         "xql": {"parent_image": "actor_process_image_name", "image": "action_process_image_name", "command_line": "action_process_image_command_line", "grandparent_image": "causality_actor_process_image_name"},
         "esql": {"parent_image": "process.parent.name", "image": "process.name", "command_line": "process.command_line"},
+        "eql": {"parent_image": "process.parent.name", "image": "process.name", "command_line": "process.command_line"},
+        "sumo": {"parent_image": "ParentImage", "image": "Image", "command_line": "CommandLine"},
         "yaral": {"parent_image": "principal.process.file.full_path", "image": "target.process.file.full_path", "command_line": "target.process.command_line"},
         "aql": {"parent_image": "\"ParentImage\"", "image": "\"Image\"", "command_line": "\"Process CommandLine\""},
     },
@@ -103,9 +109,11 @@ F = {
         "kql_sentinel": {"target_filename": "FolderPath", "image": "InitiatingProcessFileName"},
         "kql_defender": {"target_filename": "FolderPath", "image": "InitiatingProcessFileName"},
         "cql": {"target_filename": "TargetFileName", "image": "ContextBaseFileName"},
-        "s1ql": {"target_filename": "tgt.file.path", "image": "src.process.name"},
+        "s1ql": {"target_filename": "tgt.file.path", "image": "src.process.image.path"},
         "xql": {"target_filename": "action_file_path", "image": "actor_process_image_name"},
         "esql": {"target_filename": "file.path", "image": "process.name"},
+        "eql": {"target_filename": "file.path", "image": "process.name"},
+        "sumo": {"target_filename": "TargetFilename", "image": "Image"},
         "yaral": {"target_filename": "target.file.full_path", "image": "principal.process.file.full_path"},
         "aql": {"target_filename": "\"Filename\"", "image": "\"Image\""},
     },
@@ -114,6 +122,7 @@ F = {
         "spl": {"http_method": "cs_method", "url_path": "cs_uri_stem", "referer": "cs_Referer", "user_agent": "cs_User_Agent", "src_ip": "c_ip"},
         "kql_sentinel": {"http_method": "csMethod", "url_path": "csUriStem", "referer": "csReferer", "user_agent": "csUserAgent", "src_ip": "cIP"},
         "esql": {"http_method": "http.request.method", "url_path": "url.path", "referer": "http.request.referrer", "user_agent": "user_agent.original", "src_ip": "source.ip"},
+        "eql": {"http_method": "http.request.method", "url_path": "url.path", "referer": "http.request.referrer", "user_agent": "user_agent.original", "src_ip": "source.ip"},
         "yaral": {"http_method": "network.http.method", "url_path": "target.url", "referer": "network.http.referral_url", "user_agent": "network.http.user_agent", "src_ip": "principal.ip"},
         "aql": {"http_method": "\"HTTP Method\"", "url_path": "URL", "referer": "\"HTTP Referer\"", "user_agent": "\"User Agent\"", "src_ip": "sourceip"},
     },
@@ -121,16 +130,33 @@ F = {
         "sigma": {"dst_ip": "DestinationIp"}, "spl": {"dst_ip": "DestinationIp"}, "kql_sentinel": {"dst_ip": "DestinationIP"},
         "kql_defender": {"dst_ip": "RemoteIP"}, "cql": {"dst_ip": "RemoteAddressIP4"}, "s1ql": {"dst_ip": "dst.ip.address"},
         "xql": {"dst_ip": "action_remote_ip"}, "esql": {"dst_ip": "destination.ip"}, "yaral": {"dst_ip": "target.ip"}, "aql": {"dst_ip": "destinationip"},
+        "eql": {"dst_ip": "destination.ip"}, "sumo": {"dst_ip": "DestinationIp"},
     },
     "dns": {
         "sigma": {"domain": "QueryName"}, "spl": {"domain": "QueryName"}, "kql_sentinel": {"domain": "Name"},
         "kql_defender": {"domain": "RemoteUrl"}, "cql": {"domain": "DomainName"}, "s1ql": {"domain": "event.dns.request"},
         "xql": {"domain": "dns_query_name"}, "esql": {"domain": "dns.question.name"}, "yaral": {"domain": "network.dns.questions.name"}, "aql": {"domain": "\"DNS Query\""},
+        "eql": {"domain": "dns.question.name"}, "sumo": {"domain": "QueryName"},
     },
     "file_hash": {
         "sigma": {"sha256": "Hashes"}, "spl": {"sha256": "Hashes"}, "kql_sentinel": {"sha256": "SHA256"},
         "kql_defender": {"sha256": "SHA256"}, "cql": {"sha256": "SHA256HashData"}, "s1ql": {"sha256": "tgt.file.sha256"},
         "xql": {"sha256": "action_file_sha256"}, "esql": {"sha256": "file.hash.sha256"}, "yaral": {"sha256": "target.file.sha256"}, "aql": {"sha256": "\"SHA256 Hash\""},
+        "eql": {"sha256": "file.hash.sha256"}, "sumo": {"sha256": "Hashes"},
+    },
+    "registry": {
+        "sigma": {"target_object": "TargetObject", "details": "Details", "image": "Image"},
+        "spl": {"target_object": "TargetObject", "details": "Details", "image": "Image"},
+        "kql_sentinel": {"target_object": "RegistryKey", "details": "RegistryValueData", "image": "InitiatingProcessFileName"},
+        "kql_defender": {"target_object": "RegistryKey", "details": "RegistryValueData", "image": "InitiatingProcessFileName"},
+        "cql": {"target_object": "RegObjectName", "details": "RegStringValue"},
+        "s1ql": {"target_object": "registry.keyPath", "details": "registry.value", "image": "src.process.image.path"},
+        "xql": {"target_object": "action_registry_key_name", "details": "action_registry_data", "image": "actor_process_image_name"},
+        "esql": {"target_object": "registry.path", "details": "registry.data.strings", "image": "process.name"},
+        "eql": {"target_object": "registry.path", "details": "registry.data.strings", "image": "process.name"},
+        "yaral": {"target_object": "target.registry.registry_key", "details": "target.registry.registry_value_data", "image": "principal.process.file.full_path"},
+        "aql": {"target_object": "\"TargetObject\"", "details": "\"Details\""},
+        "sumo": {"target_object": "TargetObject", "details": "Details", "image": "Image"},
     },
 }
 
@@ -145,6 +171,8 @@ BASE = {
         "esql": "FROM logs-endpoint.events.process-*\n| WHERE @timestamp > NOW() - {days} days AND event.type == \"start\"",
         "yaral": '$e.metadata.event_type = "PROCESS_LAUNCH"',
         "aql": "SELECT DATEFORMAT(starttime,'yyyy-MM-dd HH:mm') AS time, sourceip, username, \"Image\", \"Process CommandLine\" FROM events WHERE LOGSOURCETYPENAME(devicetype) ILIKE '%sysmon%'",
+        "eql": 'process where event.type == "start"',
+        "sumo": '_sourceCategory=*sysmon*\n| json auto\n| where EventID = "1"',
     },
     "file_event": {
         "spl": 'index=endpoint sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=11',
@@ -156,6 +184,8 @@ BASE = {
         "esql": "FROM logs-endpoint.events.file-*\n| WHERE @timestamp > NOW() - {days} days AND event.type == \"creation\"",
         "yaral": '$e.metadata.event_type = "FILE_CREATION"',
         "aql": "SELECT DATEFORMAT(starttime,'yyyy-MM-dd HH:mm') AS time, sourceip, \"Filename\" FROM events WHERE LOGSOURCETYPENAME(devicetype) ILIKE '%sysmon%'",
+        "eql": 'file where event.type == "creation"',
+        "sumo": '_sourceCategory=*sysmon*\n| json auto\n| where EventID = "11"',
     },
     "web": {
         "spl": 'index=web sourcetype="ms:iis:auto"',
@@ -163,6 +193,7 @@ BASE = {
         "esql": "FROM logs-iis.access-*\n| WHERE @timestamp > NOW() - {days} days",
         "yaral": '$e.metadata.event_type = "NETWORK_HTTP"',
         "aql": "SELECT DATEFORMAT(starttime,'yyyy-MM-dd HH:mm') AS time, sourceip, URL FROM events WHERE LOGSOURCETYPENAME(devicetype) ILIKE '%IIS%'",
+        "eql": "any where true",
     },
     "network": {
         "spl": 'index=endpoint sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=3',
@@ -174,6 +205,8 @@ BASE = {
         "esql": "FROM logs-endpoint.events.network-*\n| WHERE @timestamp > NOW() - {days} days",
         "yaral": '$e.metadata.event_type = "NETWORK_CONNECTION"',
         "aql": "SELECT DATEFORMAT(starttime,'yyyy-MM-dd HH:mm') AS time, sourceip, destinationip, destinationport FROM flows",
+        "eql": "network where true",
+        "sumo": '_sourceCategory=*sysmon*\n| json auto\n| where EventID = "3"',
     },
     "dns": {
         "spl": 'index=endpoint sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=22',
@@ -185,6 +218,8 @@ BASE = {
         "esql": "FROM logs-endpoint.events.network-*\n| WHERE @timestamp > NOW() - {days} days AND dns.question.name IS NOT NULL",
         "yaral": '$e.metadata.event_type = "NETWORK_DNS"',
         "aql": "SELECT DATEFORMAT(starttime,'yyyy-MM-dd HH:mm') AS time, sourceip, \"DNS Query\" FROM events",
+        "eql": "network where dns.question.name != null",
+        "sumo": '_sourceCategory=*sysmon*\n| json auto\n| where EventID = "22"',
     },
     "file_hash": {
         "spl": 'index=endpoint sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" (EventCode=1 OR EventCode=11)',
@@ -196,6 +231,21 @@ BASE = {
         "esql": "FROM logs-endpoint.events.*\n| WHERE @timestamp > NOW() - {days} days",
         "yaral": '$e.metadata.event_type = "FILE_CREATION"',
         "aql": "SELECT DATEFORMAT(starttime,'yyyy-MM-dd HH:mm') AS time, sourceip, \"Filename\", \"SHA256 Hash\" FROM events",
+        "eql": "any where file.hash.sha256 != null",
+        "sumo": '_sourceCategory=*sysmon*\n| json auto\n| where EventID in ("1", "11")',
+    },
+    "registry": {
+        "spl": 'index=endpoint sourcetype=\"XmlWinEventLog:Microsoft-Windows-Sysmon/Operational\" EventCode=13',
+        "kql_sentinel": "DeviceRegistryEvents\n| where TimeGenerated > ago({days}d)\n| where ActionType == \"RegistryValueSet\"",
+        "kql_defender": "DeviceRegistryEvents\n| where Timestamp > ago({days}d)\n| where ActionType == \"RegistryValueSet\"",
+        "cql": "#event_simpleName=/^(RegGenericValueUpdate|AsepValueUpdate)$/",
+        "s1ql": "event.type = 'Registry Value Modified'",
+        "xql": "config timeframe = {days}d\n| dataset = xdr_data\n| filter event_type = ENUM.REGISTRY",
+        "esql": "FROM logs-endpoint.events.registry-*\n| WHERE @timestamp > NOW() - {days} days",
+        "eql": 'registry where event.type == "change"',
+        "yaral": '$e.metadata.event_type = "REGISTRY_MODIFICATION"',
+        "aql": "SELECT DATEFORMAT(starttime,'yyyy-MM-dd HH:mm') AS time, sourceip, \"TargetObject\", \"Details\" FROM events WHERE LOGSOURCETYPENAME(devicetype) ILIKE '%sysmon%'",
+        "sumo": '_sourceCategory=*sysmon*\n| json auto\n| where EventID = "13"',
     },
 }
 
@@ -205,34 +255,46 @@ PROJECT = {
             "web": "| stats count by c_ip, s_computername, cs_User_Agent",
             "network": "| stats count min(_time) as first_seen by host, Image, DestinationIp, DestinationPort\n| convert ctime(first_seen)",
             "dns": "| stats count by host, Image, QueryName",
-            "file_hash": "| stats count by host, Image, Hashes"},
+            "file_hash": "| stats count by host, Image, Hashes",
+            "registry": "| stats count min(_time) as first_seen by host, Image, TargetObject, Details\n| convert ctime(first_seen)"},
     "kql_sentinel": {"process_creation": "| project TimeGenerated, Computer, Account, ParentProcessName, NewProcessName, CommandLine",
                      "file_event": "| project TimeGenerated, DeviceName, InitiatingProcessFileName, FolderPath",
                      "web": "| project TimeGenerated, cIP, sSiteName, csMethod, csUriStem, csReferer, csUserAgent",
                      "network": "| project TimeGenerated, DeviceName, SourceIP, DestinationIP, DestinationPort",
                      "dns": "| project TimeGenerated, Computer, ClientIP, Name",
-                     "file_hash": "| project TimeGenerated, DeviceName, FileName, FolderPath, SHA256"},
+                     "file_hash": "| project TimeGenerated, DeviceName, FileName, FolderPath, SHA256",
+                     "registry": "| project TimeGenerated, DeviceName, InitiatingProcessFileName, RegistryKey, RegistryValueName, RegistryValueData"},
     "kql_defender": {"process_creation": "| project Timestamp, DeviceName, AccountName, InitiatingProcessCommandLine, ProcessCommandLine",
                      "file_event": "| project Timestamp, DeviceName, InitiatingProcessFileName, FolderPath, SHA256",
                      "network": "| project Timestamp, DeviceName, InitiatingProcessFileName, RemoteIP, RemotePort, RemoteUrl",
                      "dns": "| project Timestamp, DeviceName, InitiatingProcessFileName, RemoteUrl, RemoteIP",
-                     "file_hash": "| project Timestamp, DeviceName, FileName, FolderPath, SHA256"},
+                     "file_hash": "| project Timestamp, DeviceName, FileName, FolderPath, SHA256",
+                     "registry": "| project Timestamp, DeviceName, InitiatingProcessFileName, RegistryKey, RegistryValueName, RegistryValueData"},
     "cql": {"process_creation": "| table([@timestamp, ComputerName, UserName, ParentBaseFileName, FileName, CommandLine])",
             "file_event": "| table([@timestamp, ComputerName, ContextBaseFileName, TargetFileName])",
             "network": "| table([@timestamp, ComputerName, RemoteAddressIP4, RemotePort])",
             "dns": "| table([@timestamp, ComputerName, DomainName])",
-            "file_hash": "| table([@timestamp, ComputerName, FileName, SHA256HashData])"},
+            "file_hash": "| table([@timestamp, ComputerName, FileName, SHA256HashData])",
+            "registry": "| table([@timestamp, ComputerName, RegObjectName, RegValueName, RegStringValue])"},
     "xql": {"process_creation": "| fields _time, agent_hostname, actor_process_image_name, action_process_image_name, action_process_image_command_line",
             "file_event": "| fields _time, agent_hostname, actor_process_image_name, action_file_path",
             "network": "| fields _time, agent_hostname, actor_process_image_name, action_remote_ip, action_remote_port",
             "dns": "| fields _time, agent_hostname, actor_process_image_name, dns_query_name",
-            "file_hash": "| fields _time, agent_hostname, action_file_name, action_file_sha256"},
+            "file_hash": "| fields _time, agent_hostname, action_file_name, action_file_sha256",
+            "registry": "| fields _time, agent_hostname, actor_process_image_name, action_registry_key_name, action_registry_data"},
     "esql": {"process_creation": "| KEEP @timestamp, host.name, user.name, process.parent.name, process.name, process.command_line",
              "file_event": "| KEEP @timestamp, host.name, process.name, file.path",
              "web": "| STATS count = COUNT(*) BY source.ip, user_agent.original",
              "network": "| KEEP @timestamp, host.name, process.name, destination.ip, destination.port",
              "dns": "| KEEP @timestamp, host.name, process.name, dns.question.name",
-             "file_hash": "| KEEP @timestamp, host.name, file.name, file.hash.sha256"},
+             "file_hash": "| KEEP @timestamp, host.name, file.name, file.hash.sha256",
+             "registry": "| KEEP @timestamp, host.name, process.name, registry.path, registry.data.strings"},
+    "sumo": {"process_creation": "| count by _sourceHost, ParentImage, Image, CommandLine",
+             "file_event": "| count by _sourceHost, Image, TargetFilename",
+             "network": "| count by _sourceHost, Image, DestinationIp, DestinationPort",
+             "dns": "| count by _sourceHost, Image, QueryName",
+             "file_hash": "| count by _sourceHost, Image, Hashes",
+             "registry": "| count by _sourceHost, Image, TargetObject, Details"},
 }
 
 
@@ -244,7 +306,26 @@ def _basename(v: str) -> str:
     return v.replace("/", "\\").split("\\")[-1]
 
 
+NOT = {"spl": "NOT ({})", "kql_sentinel": "not({})", "kql_defender": "not({})", "cql": "NOT ({})", "s1ql": "not ({})",
+       "xql": "not ({})", "esql": "NOT ({})", "eql": "not ({})", "yaral": "not ({})", "aql": "NOT ({})", "sumo": "!({})"}
+OR = {"s1ql": " or ", "xql": " or ", "eql": " or ", "yaral": " or ", "sumo": " or "}
+S1_PATH_FIELDS = {"src.process.image.path", "tgt.process.image.path", "src.process.parent.image.path", "tgt.file.path"}
+
+
+def _s1(v: str) -> str:
+    """S1QL 2.0 string literal: double quotes, backslash escaped."""
+    return '"' + _esc(v) + '"'
+
+
 def _cond(platform: str, category: str, c: dict) -> str | None:
+    """One condition in a platform's syntax. `negate: true` (an exclusion) wraps it in that platform's NOT."""
+    out = _cond_pos(platform, category, c)
+    if out is None or not c.get("negate"):
+        return out
+    return NOT[platform].format(out)
+
+
+def _cond_pos(platform: str, category: str, c: dict) -> str | None:
     field = F.get(category, {}).get(platform, {}).get(c["field"])
     if not field:
         return None
@@ -273,17 +354,29 @@ def _cond(platform: str, category: str, c: dict) -> str | None:
             r = re.escape(v).replace("/", "\\/")
             return {"endswith": f"{field}=/{r}$/i", "contains": f"{field}=/{r}/i", "startswith": f"{field}=/^{r}/i"}.get(op, f"{field}=/^{r}$/i")
     elif platform == "s1ql":
+        # S1QL 2.0 has no endswith / startswith operator: match the distinctive part with contains:anycase. A bare
+        # name against a full-path field (image.path, file.path) is matched as "\\name" so it cannot hit a longer name.
+        if field in S1_PATH_FIELDS:
+            vals = ["\\" + v if op in ("equals",) and "\\" not in v and "/" not in v else v for v in vals]
+            op = "contains" if op != "equals" or vals != c["values"] else op
         if op == "equals":
-            return f"{field} in:anycase ({', '.join(repr(v) for v in vals)})"
-        if op == "contains":
-            return f"{field} contains:anycase ({', '.join(repr(v) for v in vals)})"
-        def one(v):
-            return f"{field} {'endswith' if op == 'endswith' else 'startswith'}:anycase '{v}'"
+            return f"{field} in:anycase ({', '.join(_s1(v) for v in vals)})"
+        return f"{field} contains:anycase ({', '.join(_s1(v) for v in vals)})"
     elif platform == "xql":
         def one(v):
-            v2 = v.lower().replace('"', '\\"')
-            return {"endswith": f'lowercase({field}) ~= ".*{re.escape(v2)}$"', "contains": f'lowercase({field}) contains "{v2}"',
-                    "startswith": f'lowercase({field}) ~= "^{re.escape(v2)}"'}.get(op, f'lowercase({field}) = "{v2}"')
+            # XQL string literals escape backslash and quote; regex text is escaped first, then put in a literal
+            v2, rx = _esc(v.lower()), _esc(re.escape(v.lower()))
+            return {"endswith": f'lowercase({field}) ~= ".*{rx}$"', "contains": f'lowercase({field}) contains "{v2}"',
+                    "startswith": f'lowercase({field}) ~= "^{rx}"'}.get(op, f'lowercase({field}) = "{v2}"')
+    elif platform == "eql":
+        def one(v):
+            v2 = _esc(v).replace("*", "\\*")
+            return {"endswith": f'{field} : "*{v2}"', "contains": f'{field} : "*{v2}*"', "startswith": f'{field} : "{v2}*"'}.get(op, f'{field} : "{v2}"')
+    elif platform == "sumo":
+        def one(v):
+            v2 = _esc(v.lower()).replace("*", "\\*")
+            pat = {"endswith": f"*{v2}", "contains": f"*{v2}*", "startswith": f"{v2}*"}.get(op, v2)
+            return f'toLowerCase({field}) matches "{pat}"'
     elif platform == "esql":
         def one(v):
             v2 = _esc(v)
@@ -300,7 +393,7 @@ def _cond(platform: str, category: str, c: dict) -> str | None:
     else:
         return None
     parts = [one(v) for v in vals]
-    return parts[0] if len(parts) == 1 else "(" + " OR ".join(parts) + ")"
+    return parts[0] if len(parts) == 1 else "(" + OR.get(platform, " OR ").join(parts) + ")"
 
 
 _SIGMA_NS = uuid.UUID("6f1c9a52-3b1e-4f0a-9d7e-8a2b5c4e1d70")
@@ -342,8 +435,9 @@ def to_sigma(title: str, spec: dict, rule_id: str, techniques: list[str], fp_not
         "network": "  category: network_connection\n  product: windows",
         "dns": "  category: dns_query\n  product: windows",
         "file_hash": "  category: process_creation\n  product: windows",
+        "registry": "  category: registry_set\n  product: windows",
     }.get(cat, f"  category: {cat}")
-    lines = []
+    lines, filters = [], []
     for c in spec.get("conditions", []):
         field = F.get(cat, {}).get("sigma", {}).get(c["field"], c["field"])
         mod = {"endswith": "|endswith", "contains": "|contains", "startswith": "|startswith"}.get(c.get("op", "equals"), "")
@@ -351,9 +445,10 @@ def to_sigma(title: str, spec: dict, rule_id: str, techniques: list[str], fp_not
             field, mod = "Hashes", "|contains"
         vals = [_sigma_value(str(v)) for v in c["values"]]
         if len(vals) == 1:
-            lines.append(f"    {field}{mod}: {_yq(vals[0])}")
+            ln = f"    {field}{mod}: {_yq(vals[0])}"
         else:
-            lines.append(f"    {field}{mod}:\n" + "\n".join(f"      - {_yq(v)}" for v in vals))
+            ln = f"    {field}{mod}:\n" + "\n".join(f"      - {_yq(v)}" for v in vals)
+        (filters if c.get("negate") else lines).append(ln)
     # One `selection` map; if two conditions share a field+modifier (a duplicate YAML key), split into selection_N.
     keys = [ln.split(":", 1)[0].strip() for ln in lines]
     if len(set(keys)) == len(keys):
@@ -361,6 +456,9 @@ def to_sigma(title: str, spec: dict, rule_id: str, techniques: list[str], fp_not
     else:
         sel = "\n".join(f"  selection_{n}:\n{ln}" for n, ln in enumerate(lines, 1))
         cond = " and ".join(f"selection_{n}" for n in range(1, len(lines) + 1))
+    if filters:  # exclusions (Strict variant): each its own filter_N, removed with "and not 1 of filter_*"
+        sel += "\n" + "\n".join(f"  filter_{n}:\n{ln}" for n, ln in enumerate(filters, 1))
+        cond = f"{cond} and not 1 of filter_*"
     tags = "\n".join(f"  - attack.{t.lower()}" for t in techniques) or "  - attack.execution"
     return textwrap.dedent(f"""\
 title: {_yq(title)}
@@ -401,6 +499,10 @@ def translate(spec: dict, platform: str, days: int = 30, title: str = "") -> str
         return base + "\n| " + " ".join(conds) + (f"\n{proj}" if proj else "")
     if platform == "s1ql":
         return base + " and " + " and ".join(conds)
+    if platform == "eql":
+        return base + "".join(f"\n  and {c}" for c in conds)
+    if platform == "sumo":
+        return base + "".join(f"\n| where {c}" for c in conds) + (f"\n{proj}" if proj else "")
     if platform == "xql":
         return base + "".join(f"\n| filter {c}" for c in conds) + (f"\n{proj}" if proj else "")
     if platform == "esql":
@@ -603,6 +705,10 @@ def attack_lint(techniques=None, body: str = "", platform: str = "") -> list[str
     return issues
 
 
+S1QL_V1 = re.compile(r"\b(SrcProcName|TgtProcName|SrcProcCmdLine|TgtProcCmdLine|SrcProcImagePath|TgtProcImagePath|SrcProcParentName|"
+                     r"EventType|ObjectType|DstIP|DnsRequest|ContainsCIS|EndsWith|StartsWith|In\s+Contains)\b")
+
+
 def lint(platform: str, body: str, techniques=None) -> list[str]:
     """Cheap syntax checks per platform plus the ATT&CK tag check. Returns a list of problems (empty = passed)."""
     issues: list[str] = []
@@ -646,6 +752,19 @@ def lint(platform: str, body: str, techniques=None) -> list[str]:
     elif platform == "aql":
         if not re.match(r"^SELECT\s", b, re.I):
             issues.append("AQL must start with SELECT")
+    elif platform == "eql":
+        if not re.match(r"^(sequence|sample|[a-z_]+\s+where\s)", b):
+            issues.append("EQL must start with '<category> where', sequence or sample")
+        if re.search(r"\bwhere\b.*\|\s*where\b", b, re.S):
+            issues.append("EQL has no '| where' pipe; join conditions with 'and'")
+    elif platform == "sumo":
+        if not re.match(r"^(_sourceCategory|_index|_source|_collector|_sourceHost|_view|\()", b):
+            issues.append("Sumo Logic queries start with a scope such as _sourceCategory=")
+        if re.search(r"\|\s*project\s|\|\s*stats\s", b):
+            issues.append("KQL / SPL syntax in a Sumo Logic query; use count by / fields")
+    elif platform == "s1ql":
+        if S1QL_V1.search(b):
+            issues.append("S1QL 1.0 syntax; use S1QL 2.0 fields (src.process.*, tgt.process.*, event.type) and operators (contains:anycase, in:anycase)")
     elif platform == "sigma":
         for key in ("title:", "logsource:", "detection:", "condition:"):
             if key not in b:
