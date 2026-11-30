@@ -99,11 +99,14 @@ export default function ResearchLibrary() {
   const allSel = items.length > 0 && items.every((i) => selected.includes(i.id));
   const toggleSort = (key: string) => setParam("sort", sort === `-${key}` ? key : `-${key}`);
 
+  // Spreadsheet formula injection (CWE-1236): titles come from untrusted articles, and a cell starting with
+  // = + - @ (or tab / CR) is evaluated by Excel. A leading quote makes the spreadsheet show it as text.
+  const sheetSafe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? "'" + v : v);
   const exportSelected = () => {
     const rows = items.filter((i) => selected.includes(i.id));
     const head = ["id", "title", "status", "severity", "classification", "actors", "cves", "industries", "created_at"];
     const csv = [head.join(","), ...rows.map((r) => [r.id, r.title, r.status, r.severity, r.classification.join(" "), r.actors.join(" "), r.cves.join(" "), r.industries.join(" "), r.created_at]
-      .map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n");
+      .map((v) => `"${sheetSafe(String(v)).replace(/"/g, '""')}"`).join(","))].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
     a.download = `threatlens-selected-${rows.length}.csv`;
