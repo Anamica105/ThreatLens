@@ -12,6 +12,11 @@ MITRE ATT&CK v17. References should be re-checked by an analyst before client us
 
 from __future__ import annotations
 
+import copy
+import json
+import re
+from functools import lru_cache
+
 STAGES = [
     ("initial_access", "Initial Access"),
     ("execution_evasion", "Execution & Evasion"),
@@ -128,15 +133,6 @@ V1_ENTRIES: list[dict] = [  # legacy v1 content; converted to v2 below
                  ]},
              "hunt_hints": ["Non-browser processes reading Login Data / Cookies", "Session reuse from a new ASN shortly after an endpoint alert"]},
         ],
-        "hunt_queries": [
-            {"category": "edr_process", "language": "spl", "title": "Run-dialog execution of mshta / PowerShell with URLs",
-             "body": "{src:edr_process} earliest=-7d parent_process_name=\"explorer.exe\" process_name IN (\"mshta.exe\",\"powershell.exe\",\"cmd.exe\")\n"
-                     "  (process=\"*http*\" OR process=\"*robot*\" OR process=\"*-enc*\")\n| stats count values(process) AS cmd BY host user"},
-            {"category": "edr_process", "language": "sigma", "title": "ClickFix: explorer spawning mshta with URL",
-             "body": "title: ClickFix Run-dialog execution\nstatus: experimental\nlogsource:\n  category: process_creation\n  product: windows\n"
-                     "detection:\n  selection:\n    ParentImage|endswith: '\\explorer.exe'\n    Image|endswith:\n      - '\\mshta.exe'\n      - '\\powershell.exe'\n"
-                     "    CommandLine|contains:\n      - 'http'\n      - 'robot'\n  condition: selection\nlevel: high\ntags:\n  - attack.t1204.004"},
-        ],
         "telemetry_categories": ["edr_process", "edr_network"],
     },
     {
@@ -214,14 +210,6 @@ V1_ENTRIES: list[dict] = [  # legacy v1 content; converted to v2 below
                  "telemetry": [{"source": "edr", "line": "Process=C:\\Windows\\Temp\\upd.exe cpu=96% connections=pool.mining[.]example:443"}]},
              "hunt_hints": ["Sustained high CPU from binaries in Windows\\Temp", "Outbound TLS to mining pools from web servers"]},
         ],
-        "hunt_queries": [
-            {"category": "web_access", "language": "spl", "title": "Runtime-option smuggling in PHP requests",
-             "body": "{src:web_access} earliest=-14d (uri_path=\"*php-cgi*\" OR uri_query=\"*%AD*\")\n| stats count values(uri_query) AS q values(useragent) AS ua BY clientip"},
-            {"category": "edr_process", "language": "sigma", "title": "PHP runtime spawning a shell",
-             "body": "title: PHP-CGI spawning a shell\nstatus: experimental\nlogsource:\n  category: process_creation\n  product: windows\n"
-                     "detection:\n  selection:\n    ParentImage|endswith: '\\php-cgi.exe'\n    Image|endswith:\n      - '\\cmd.exe'\n      - '\\powershell.exe'\n"
-                     "  condition: selection\nlevel: critical\ntags:\n  - attack.t1190\n  - attack.t1505.003"},
-        ],
         "telemetry_categories": ["web_access", "edr_process"],
     },
     {
@@ -288,12 +276,6 @@ V1_ENTRIES: list[dict] = [  # legacy v1 content; converted to v2 below
              "practical": {"artifacts": [], "telemetry": [{"source": "web", "line": "CI pipeline edited by dev1 from 192.0.2.140 at 02:41 UTC: new step 'curl …[redacted] | sh'"}]},
              "hunt_hints": ["CI configuration changes outside working hours or from new IPs"]},
         ],
-        "hunt_queries": [
-            {"category": "edr_process", "language": "sigma", "title": "Unsigned system-named DLL loaded from user-writable path",
-             "body": "title: DLL side-loading from user-writable folder\nstatus: experimental\nlogsource:\n  category: image_load\n  product: windows\n"
-                     "detection:\n  selection:\n    ImageLoaded|endswith:\n      - '\\version.dll'\n      - '\\winhttp.dll'\n    ImageLoaded|contains:\n      - '\\Downloads\\'\n      - '\\AppData\\'\n"
-                     "    Signed: 'false'\n  condition: selection\nlevel: high\ntags:\n  - attack.t1574.002"},
-        ],
         "telemetry_categories": ["edr_process", "edr_network"],
     },
     {
@@ -350,13 +332,6 @@ V1_ENTRIES: list[dict] = [  # legacy v1 content; converted to v2 below
                                          {"source": "sysmon", "event_id": "11", "line": "TargetFilename=\\\\fs01\\finance\\Q3-forecast.xlsx.k7x2 (x18,420 in 6 min)"}]},
              "hunt_hints": ["vssadmin / wbadmin deletion", "Mass renames to a new extension from one process"]},
         ],
-        "hunt_queries": [
-            {"category": "edr_process", "language": "spl", "title": "Shadow-copy deletion and mass renames",
-             "body": "{src:edr_process} earliest=-1d (process=\"*vssadmin*delete*shadows*\" OR process=\"*wbadmin*delete*catalog*\")\n| stats count values(process) AS cmd BY host parent_process_name"},
-            {"category": "windows_security", "language": "sigma", "title": "Kerberoasting burst (RC4 TGS)",
-             "body": "title: RC4 service ticket requests\nstatus: experimental\nlogsource:\n  product: windows\n  service: security\n"
-                     "detection:\n  selection:\n    EventID: 4769\n    TicketEncryptionType: '0x17'\n  condition: selection\nlevel: medium\ntags:\n  - attack.t1558.003"},
-        ],
         "telemetry_categories": ["edr_process", "windows_security", "firewall"],
     },
     {
@@ -407,10 +382,6 @@ V1_ENTRIES: list[dict] = [  # legacy v1 content; converted to v2 below
                         "prime_sectors": ["banking_finance"]},
              "practical": {"artifacts": [], "telemetry": [{"source": "web", "line": "Card 4471 contactless ATM withdrawal 400 EUR, terminal 900 km from the cardholder's last app login 6 min earlier"}]},
              "hunt_hints": ["Contactless ATM withdrawals far from the cardholder's recent mobile-app geolocation"]},
-        ],
-        "hunt_queries": [
-            {"category": "proxy", "language": "spl", "title": "APK downloads from look-alike bank domains",
-             "body": "{src:proxy} earliest=-7d uri_path=\"*.apk\" (url=\"*bank*\" AND (url=\"*verify*\" OR url=\"*secure*\"))\n| stats count values(url) BY src_ip http_user_agent"},
         ],
         "telemetry_categories": ["proxy", "mobile_mdm"],
     },
@@ -588,8 +559,60 @@ def summary(e: dict) -> dict:
             "generation": {k: (e.get("generation") or {}).get(k) for k in ("mode", "state", "created_by", "created_at", "query")} if e.get("generation") else None}
 
 
+def stage_specs(e: dict, s: dict) -> tuple[list[dict], str | None]:
+    """A stage's detection specs: its own `detections` override, else the archetype's (app/attack_lab_detections.py)."""
+    from .attack_lab_detections import for_stage
+
+    if s.get("detections") is not None:
+        return [{"id": d.get("id") or f"D{i}", **d} for i, d in enumerate(s["detections"], 1)], s.get("detection_note")
+    return for_stage(e.get("archetype") or "", s["stage"])
+
+
+@lru_cache(maxsize=128)
+def _rendered(key: str) -> tuple:
+    from . import precision
+
+    return tuple({**precision.build(d), "logic": d.get("logic")} for d in json.loads(key))
+
+
+def render_stage(e: dict, s: dict) -> tuple[list[dict], str | None]:
+    specs, note = stage_specs(e, s)
+    return (copy.deepcopy(list(_rendered(json.dumps(specs, sort_keys=True)))) if specs else []), note
+
+
 def detail(e: dict) -> dict:
-    return {**e, **summary(e), "stages": [{**s, "label": dict(STAGES)[s["stage"]]} for s in e["stages"]]}
+    """Entry for the Attack Lab page: each stage carries its own detections (12 dialects x Broad / Strict)."""
+    stages = []
+    for s in e["stages"]:
+        dets, note = render_stage(e, s)
+        stages.append({**s, "label": dict(STAGES)[s["stage"]], "detections": dets, "detection_note": note})
+    return {**e, **summary(e), "stages": stages}
+
+
+# Threat Radar keeps per-client index substitution: SPL starts with {src:<log category>}.
+RADAR_LANG = {"spl": "spl", "kql": "kql_sentinel", "aql": "aql", "sigma": "sigma"}
+RADAR_CATEGORY = {"process_creation": "edr_process", "file_event": "edr_process", "registry": "edr_process",
+                  "network": "edr_network", "dns": "edr_network", "web": "web_access"}
+
+
+def radar_queries(e: dict) -> list[dict]:
+    """Stage detections as Threat Radar hunt-pack queries (Strict variant, else Broad)."""
+    out = []
+    for n, s in enumerate(e["stages"], 1):
+        dets, _ = render_stage(e, s)
+        for d in dets:
+            cat = RADAR_CATEGORY.get(d["category"], "edr_process")
+            for lang, plat in RADAR_LANG.items():
+                q = (d["queries"].get(plat) or {})
+                r = q.get("strict") or q.get("broad")
+                if not r:
+                    continue
+                body = r["body"]
+                if lang == "spl":
+                    body = re.sub(r"^index=\S+ (sourcetype=\S+ )?", f"{{src:{cat}}} ", body)
+                out.append({"id": f"Q{len(out) + 1}", "category": cat, "language": lang, "title": f"Stage {n} · {d['title']}",
+                            "body": body, "stage": s["stage"], "detection_id": d["id"]})
+    return out
 
 
 def to_active_threat(e: dict) -> dict:
@@ -609,6 +632,6 @@ def to_active_threat(e: dict) -> dict:
                    "business_risk": impact["impact"].get("business", ""), "blast_radius_summary": e.get("summary", ""),
                    "attack_vectors": [f"{t['id']} {t['name']}" for t in init["techniques"]], "fix": "",
                    "target_sectors": e.get("sectors") or [], "actors": e.get("actors") or [], "required_telemetry": tele,
-                   "queries": [{"id": f"Q{i}", **q} for i, q in enumerate(e.get("hunt_queries", []), 1)],
+                   "queries": radar_queries(e),
                    "prerequisites": [], "source": {"attack_lab": e["slug"]}},
     }

@@ -41,6 +41,12 @@ TACTIC_BY_SHORTNAME = {t["shortname"]: t for t in TACTICS}
 # id: (name, [tactic ids])
 _BUNDLED: dict[str, tuple[str, list[str]]] = {
     "T1595": ("Active Scanning", ["TA0043"]),
+    # used by Attack Lab stage detections (app/attack_lab_detections.py)
+    "T1185": ("Browser Session Hijacking", ["TA0009"]),
+    "T1204.004": ("User Execution: Malicious Copy and Paste", ["TA0002"]),
+    "T1218.005": ("System Binary Proxy Execution: Mshta", ["TA0005"]),
+    "T1218.010": ("System Binary Proxy Execution: Regsvr32", ["TA0005"]),
+    "T1555.003": ("Credentials from Password Stores: Credentials from Web Browsers", ["TA0006"]),
     "T1595.002": ("Active Scanning: Vulnerability Scanning", ["TA0043"]),
     "T1592": ("Gather Victim Host Information", ["TA0043"]),
     "T1589": ("Gather Victim Identity Information", ["TA0043"]),

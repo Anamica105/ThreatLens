@@ -164,15 +164,6 @@ WEB_APP_RCE = {
                [{"source": "edr", "line": "Process /tmp/.x cpu=97% connections=pool.mining.example:443"}],
                ["Large outbound transfers from web servers", "Sustained high CPU from binaries in /tmp"]),
     ],
-    "hunt_queries": [
-        {"category": "web_access", "language": "spl", "title": "Exploit requests to {product}",
-         "body": "{src:web_access} earliest=-14d method=POST uri_path=\"{path}*\"\n| stats count values(useragent) AS ua values(status) AS status BY clientip"},
-        {"category": "edr_process", "language": "sigma", "title": "Web server spawning a shell",
-         "body": "title: Web server spawning a shell ({product})\nstatus: experimental\nlogsource:\n  category: process_creation\n"
-                 "detection:\n  selection:\n    ParentImage|endswith:\n      - '/httpd'\n      - '/php-fpm'\n      - '/java'\n      - '\\w3wp.exe'\n"
-                 "    Image|endswith:\n      - '/sh'\n      - '/bash'\n      - '\\cmd.exe'\n      - '\\powershell.exe'\n  condition: selection\nlevel: high\n"
-                 "tags:\n  - attack.t1190\n  - attack.t1505.003"},
-    ],
 }
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -257,10 +248,6 @@ EDGE_DEVICE = {
                "Regulatory breach reporting and possible outage of communications services.",
                [{"source": "firewall", "line": "{host} bytes_out 3.4GB dst=203.0.113.140"}],
                ["Outbound volume spikes from appliances"]),
-    ],
-    "hunt_queries": [
-        {"category": "firewall", "language": "spl", "title": "{product}: outbound connections from the appliance",
-         "body": "{src:firewall} earliest=-30d src IN ({assets}) action=allowed\n| stats sum(bytes_out) AS out dc(dest) AS dests BY src dest dest_port\n| sort - out"},
     ],
 }
 
@@ -360,15 +347,6 @@ PHISHING_CLICKFIX = {
                [{"source": "edr", "line": "FileRead process=svchost.exe (AppData) path=…\\Chrome\\User Data\\Default\\Login Data"}],
                ["Non-browser processes reading Login Data / Cookies", "Session reuse from a new ASN after an endpoint alert"]),
     ],
-    "hunt_queries": [
-        {"category": "edr_process", "language": "spl", "title": "Run-dialog execution of mshta / PowerShell with URLs",
-         "body": "{src:edr_process} earliest=-7d parent_process_name=\"explorer.exe\" process_name IN (\"mshta.exe\",\"powershell.exe\",\"cmd.exe\")\n"
-                 "  (process=\"*http*\" OR process=\"*robot*\" OR process=\"*-enc*\")\n| stats count values(process) AS cmd BY host user"},
-        {"category": "edr_process", "language": "sigma", "title": "ClickFix: explorer spawning mshta with URL",
-         "body": "title: ClickFix Run-dialog execution\nstatus: experimental\nlogsource:\n  category: process_creation\n  product: windows\n"
-                 "detection:\n  selection:\n    ParentImage|endswith: '\\explorer.exe'\n    Image|endswith:\n      - '\\mshta.exe'\n      - '\\powershell.exe'\n"
-                 "    CommandLine|contains:\n      - 'http'\n      - 'robot'\n  condition: selection\nlevel: high\ntags:\n  - attack.t1204.004"},
-    ],
 }
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -444,12 +422,12 @@ GENERIC_STAGE_TEXT = {
 
 
 def build(archetype_id: str, facts: dict, overrides: dict | None = None, v1_stages: list[dict] | None = None) -> dict:
-    """AttackLabEntry v2 body (diagram, stages, hunt_queries, telemetry_categories) from an archetype + facts.
+    """AttackLabEntry v2 body (diagram, stages, telemetry_categories) from an archetype + facts. Hunt queries are
+    stage-scoped detections attached at read time (attack_lab.detail, app/attack_lab_detections.py).
     `v1_stages` (legacy curated content) supplies cards for archetypes that have no hand-written stages."""
     a = ARCHETYPES[archetype_id]
     stages = copy.deepcopy(a["stages"]) or _from_v1(v1_stages or [], facts)
     out = {"archetype": a["id"], "archetype_label": a["label"], "diagram": copy.deepcopy(a["diagram"]), "stages": stages,
-           "hunt_queries": copy.deepcopy(a["hunt_queries"]) if "hunt_queries" in a else [],
            "telemetry_categories": list(a["telemetry_categories"]), "technologies": list(a["technologies"])}
     for sid, patch in ((overrides or {}).get("stages") or {}).items():
         st = next(s for s in out["stages"] if s["stage"] == sid)
@@ -461,8 +439,6 @@ def build(archetype_id: str, facts: dict, overrides: dict | None = None, v1_stag
     for nid, label in ((overrides or {}).get("nodes") or {}).items():
         node = next(n for n in out["diagram"]["nodes"] if n["id"] == nid)
         node.update(label if isinstance(label, dict) else {"label": label})
-    if (overrides or {}).get("hunt_queries") is not None:
-        out["hunt_queries"] = overrides["hunt_queries"]
     return fill(out, facts)
 
 

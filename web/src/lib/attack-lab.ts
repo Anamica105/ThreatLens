@@ -1,3 +1,4 @@
+import type { Detection } from "./dialects";
 /** Attack Lab v2 contract (GET /api/attack-lab, /api/attack-lab/{slug}; api/app/attack_lab*.py). */
 import type { IndustrySector } from "./sectors";
 import type { Severity } from "./types";
@@ -34,6 +35,10 @@ export interface AttackStage {
   impact: { before: string; after: string; gains: string[]; business: string };                     // Card 3
   telemetry: { source: string; event_id?: string; line: string }[];
   hunt_hints: string[];
+  /** Stage-scoped detections (api/app/attack_lab_detections.py), 12 dialects x Broad / Strict. */
+  detections?: Detection[];
+  /** Why no SIEM query applies (phones, IdP sign-in logs). */
+  detection_note?: string | null;
 }
 
 export interface Generation {
@@ -54,7 +59,6 @@ export interface AttackLabEntry extends AttackLabSummary {
   references: { title: string; url: string }[];
   diagram: AttackDiagram;
   stages: AttackStage[];
-  hunt_queries: { category: string; language: "spl" | "kql" | "sigma" | "aql"; title: string; body: string }[];
   radar_threat_id: string | null;
   verified_by?: string | null;
 }

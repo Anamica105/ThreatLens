@@ -46,7 +46,7 @@ def test_threatlens_own_queries_pass():
             assert _errors(LANG[q["language"]], _render_all(q["body"])) == [], (t["id"], q["id"])
             seen += 1
     for e in attack_lab.ENTRIES:
-        for q in e["hunt_queries"]:
+        for q in attack_lab.radar_queries(e):  # stage-scoped detections as Threat Radar queries
             assert _errors(LANG[q["language"]], _render_all(q["body"])) == [], (e["slug"], q["title"])
             seen += 1
     with TestClient(app), SessionLocal() as db:

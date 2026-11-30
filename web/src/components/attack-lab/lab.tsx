@@ -5,16 +5,15 @@ import {
   ArrowRight, BadgeCheck, BookOpenText, Bot, ChevronLeft, ChevronRight, Crosshair, ExternalLink, Eye, Layers, Loader2, Pause, Play,
   Radar, ShieldAlert, Terminal, Trash2, TriangleAlert, User, Workflow,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useApp, useWsHref } from "../providers";
-import { CodeView } from "../research/query-block";
 import { AttackChip, Badge, SeverityBadge } from "../ui/badges";
 import { Button, CopyButton } from "../ui/button";
 import { useToast } from "../ui/feedback";
 import { AttackCycleDiagram } from "./diagram";
 import { Mockup } from "./mockups";
+import { StageQueries, type QueryScope } from "./stage-queries";
 import { api, post } from "@/lib/api";
 import type { AttackLabEntry, AttackLabSummary } from "@/lib/attack-lab";
 import { relative } from "@/lib/format";
@@ -57,6 +56,7 @@ export function LabView({ e, onChanged, onDeleted }: { e: AttackLabEntry; onChan
   const [stageNo, setStageNo] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState<QueryScope>("stage");
   const toast = useToast();
   const router = useRouter();
   const wsHref = useWsHref();
@@ -204,27 +204,7 @@ export function LabView({ e, onChanged, onDeleted }: { e: AttackLabEntry; onChan
         </section>
       </div>
 
-      {e.hunt_queries.length > 0 && (
-        <section className="rounded-md border border-line bg-surface p-4" aria-label="Hunt queries">
-          <h3 className="mb-1 text-h4 font-semibold">Hunt queries for the whole chain</h3>
-          <p className="mb-3 text-caption text-fg-muted">
-            Placeholders such as <code className="font-mono">{"{src:edr_process}"}</code> become each client&apos;s index (or <code className="font-mono">index=&lt;your_edr_index&gt;</code>) in Threat Radar.
-            {e.radar_threat_id && <> <Link className="text-accent-text hover:underline" href={wsHref(`/radar?item=${e.radar_threat_id}`)}>See them per client</Link>.</>}
-          </p>
-          <div className="space-y-3">
-            {e.hunt_queries.map((q, i) => (
-              <div key={i} className="overflow-hidden rounded-sm border border-line">
-                <div className="flex items-center gap-2 border-b border-line px-3 py-1.5">
-                  <Badge tone="accent">{q.language.toUpperCase()}</Badge>
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{q.title}</span>
-                  <CopyButton text={q.body} label="Copy" />
-                </div>
-                <CodeView body={q.body} platform={q.language === "kql" ? "kql_sentinel" : q.language} maxLines={12} />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <StageQueries e={e} stageNo={stageNo} scope={scope} onScope={setScope} onStage={(n) => { setPlaying(false); setStageNo(n); setScope("stage"); }} />
     </article>
   );
 }
