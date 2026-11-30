@@ -4,12 +4,12 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import attack, audit, digest
+from . import attack, audit, autorun, digest, radar
 from .config import get_settings
 from .db import Base, SessionLocal, engine
 from .deps import current_user
 from .models import Run
-from .routers import dashboard, digest as digest_router, enrichment, intake, interop, ioc_review, library, misc, research, runs
+from .routers import automation, dashboard, digest as digest_router, enrichment, intake, interop, ioc_review, library, misc, radar as radar_router, research, runs
 from .seed import seed
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -31,7 +31,7 @@ app.add_middleware(audit.ViewAuditMiddleware)
 # Every route requires an authenticated caller. intake is the exception: its /inbound webhook authenticates with
 # INTAKE_WEBHOOK_SECRET, so its other routes declare current_user themselves.
 for r in (interop.router, research.router, intake.router, ioc_review.router, runs.router, library.router, dashboard.router, misc.router, enrichment.router,
-          audit.router, digest_router.router):
+          audit.router, digest_router.router, radar_router.router, automation.router):
     app.include_router(r, dependencies=[] if r is intake.router else [Depends(current_user)])
 
 
@@ -44,6 +44,8 @@ def startup() -> None:
     with SessionLocal() as db:
         attack.load_catalog(db)
         seed(db)
+        radar.ensure_seed(db)
+        autorun.ensure_example_rule(db)
         # Runs interrupted by a restart cannot resume in-process; mark them failed so the hunter can retry the stage.
         for run in db.query(Run).filter(Run.status.in_(["running", "queued"])).all():
             run.status = "failed"

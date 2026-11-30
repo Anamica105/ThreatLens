@@ -5,7 +5,7 @@ import { CLASSIFICATION, SEVERITY } from "@/lib/constants";
 import { num, relative, utc } from "@/lib/format";
 import type { ResearchSummary } from "@/lib/types";
 import { useApp, useWsHref } from "../providers";
-import { Avatar, Chip, ResultPill, StatusPill } from "../ui/badges";
+import { AutoResearchBadge, Avatar, Chip, ResultPill, StatusPill } from "../ui/badges";
 import { Tooltip } from "../ui/overlay";
 import { TacticRail } from "./tactic-rail";
 
@@ -29,6 +29,7 @@ export function ResearchCard({ r }: { r: ResearchSummary }) {
           <span className="font-mono text-mono-sm text-fg-muted">{r.id}</span>
           <span className="flex-1" />
           <StatusPill status={r.status} />
+          {r.auto_research && <AutoResearchBadge at={r.auto_research.at} rule={r.auto_research.rule_name} />}
           <Tooltip content={utc(r.updated_at)}><span className="text-caption text-fg-muted">{relative(r.updated_at)}</span></Tooltip>
         </div>
         <h3 className="line-clamp-2 text-h3 font-semibold">

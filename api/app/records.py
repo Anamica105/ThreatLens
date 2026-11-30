@@ -272,7 +272,9 @@ def save_record(db: Session, r: Research, record: dict, user_id: str | None, sum
     old = r.record or {}
     if bump and old:
         r.version = (r.version or 1) + 1
-    record = relint_queries(backfill_provenance(copy.deepcopy(record)))
+    from .ioc_lifecycle import strip as strip_lifecycle
+
+    record = strip_lifecycle(relint_queries(backfill_provenance(copy.deepcopy(record))))
     record["id"] = r.id
     record["version"] = r.version
     record["schema_version"] = RECORD_VERSION
@@ -417,17 +419,28 @@ def sync_library(db: Session, r: Research) -> None:
         _upsert_link(db, r.id, "technique", m["technique_id"])
 
 
+_CLOUD_EDITION = re.compile(r"\b(online|cloud|saas)\b")
+_ON_PREM_EDITION = re.compile(r"\b(server|data center|on-prem(ises)?|subscription edition)\b")
+
+
+def _edition_differs(workspace_product: str, affected: str) -> bool:
+    """The client runs the cloud edition and only the on-premises one is affected (SharePoint Online vs Server 2019)."""
+    return bool(_CLOUD_EDITION.search(workspace_product) and _ON_PREM_EDITION.search(affected)
+                and not _CLOUD_EDITION.search(affected))
+
+
 def applicability(record: dict, ws: Workspace) -> dict:
     """Is this workspace exposed? Match affected products against the workspace's technology in scope."""
     products = [p.lower() for v in record.get("vulnerabilities", []) for p in v.get("affected_products", [])]
     products += [p.lower() for p in record.get("affected_technologies", [])]
     if not products:
         return {"workspace_id": ws.id, "status": "unknown", "reason": "No affected products identified"}
-    ws_products = [p.lower() for p in (ws.products or [])]
-    for wp in ws_products:
+    for name in ws.products or []:
+        wp = name.lower()
+        relevant = [p for p in products if p and not _edition_differs(wp, p)]
         core = re.sub(r"\b(server|on-prem|on-premises|\d{4}|se|subscription edition)\b", "", wp).strip()
-        if any(core and core in p for p in products) or any(p.split(" ")[0] in wp for p in products if p):
-            return {"workspace_id": ws.id, "status": "exposed", "reason": f"Runs {wp}"}
+        if any(core and core in p for p in relevant) or any(p.split(" ")[0] in wp for p in relevant):
+            return {"workspace_id": ws.id, "status": "exposed", "reason": f"Runs {name}"}
     return {"workspace_id": ws.id, "status": "not_exposed", "reason": "No affected product in the workspace technology list"}
 
 
@@ -504,6 +517,16 @@ def refresh_coverage_gaps(db: Session, record: dict, workspace_ids=None) -> dict
                                            [a.get("workspace_id") for a in record.get("applicability", []) or []]))
     wss = [db.get(Workspace, w) for w in workspace_ids or [] if w]
     record["coverage_gaps"] = compute_coverage_gaps(record, [w for w in wss if w is not None])
+    return record
+
+
+def refresh_applicability(db: Session, record: dict) -> dict:
+    """Read-time hook: recompute record["applicability"] for the workspaces it lists, so it follows edits to their
+    technology in scope. Mutates and returns `record` (pass a copy of Research.record)."""
+    rows = record.get("applicability") or []
+    if rows:
+        wss = [(a, db.get(Workspace, a.get("workspace_id"))) for a in rows]
+        record["applicability"] = [applicability(record, w) if w is not None else a for a, w in wss]
     return record
 
 

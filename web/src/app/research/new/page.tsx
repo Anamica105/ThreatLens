@@ -1,9 +1,9 @@
 "use client";
 
 import clsx from "clsx";
-import { Check, Info, Mail } from "lucide-react";
+import { Building2, Check, Info, Mail } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useWsHref } from "@/components/providers";
 import { Chip } from "@/components/ui/badges";
@@ -14,6 +14,7 @@ import { Page, PageHeader } from "@/components/ui/layout";
 import { Dialog } from "@/components/ui/overlay";
 import { post } from "@/lib/api";
 import { CLASSIFICATION, TLPS } from "@/lib/constants";
+import { matchClientAsset, type AssetMatch, type ClientAssetList } from "@/lib/client-assets";
 import { useApi, useDebounced } from "@/lib/hooks";
 
 const DEPTHS = [
@@ -30,8 +31,9 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Undo common defanging: 1.2.3[.]4, example(.)com, hxxp:// */
 const refangText = (s: string) => s.replace(/\[\.\]|\(\.\)|\{\.\}/g, ".").replace(/hxxp/gi, "http");
 
-/** Malware/tool names (from the malware library, else a short known list) and IoCs (hash, IPv4, domain) in the seed. */
-function detectIntel(seed: string, malwareNames: string[]) {
+/** Malware/tool names (from the malware library, else a short known list) and IoCs (hash, IPv4, domain) in the seed.
+ * Domains, hosts and IPs that belong to a client (Settings → Clients inventory) are target assets, not IoCs. */
+function detectIntel(seed: string, malwareNames: string[], assets?: ClientAssetList) {
   const text = refangText(seed);
   const noUrls = text.replace(/https?:\/\/[^\s<>"')\]]+/g, " ");
   const malware = Array.from(new Set([...malwareNames, ...KNOWN_MALWARE].filter((n) => n.length >= 4)))
@@ -40,7 +42,20 @@ function detectIntel(seed: string, malwareNames: string[]) {
   const ips = Array.from(new Set(noUrls.match(/\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g) ?? []));
   const domains = Array.from(new Set((noUrls.match(/\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b/gi) ?? [])
     .map((d) => d.toLowerCase()).filter((d) => !FILE_EXT.test(d) && !malware.some((m) => m.toLowerCase() === d))));
-  return { malware, iocs: [...hashes.map((v) => ({ type: "hash", value: v })), ...ips.map((v) => ({ type: "ip", value: v })), ...domains.map((v) => ({ type: "domain", value: v }))] };
+  const urlHosts = (text.match(/https?:\/\/[^\s<>"')\]]+/g) ?? []).map((u) => ({ type: "url" as const, value: u }));
+  const targets: { value: string; match: AssetMatch }[] = [];
+  const keep = (type: "ip" | "domain") => (v: string) => {
+    const match = matchClientAsset(assets, type, v);
+    if (match) targets.push({ value: v, match });
+    return !match;
+  };
+  const iocs = [...hashes.map((v) => ({ type: "hash", value: v })), ...ips.filter(keep("ip")).map((v) => ({ type: "ip", value: v })),
+    ...domains.filter(keep("domain")).map((v) => ({ type: "domain", value: v }))];
+  for (const u of urlHosts) {
+    const match = matchClientAsset(assets, "url", u.value);
+    if (match && !targets.some((t) => u.value.toLowerCase().includes(t.value))) targets.push({ value: u.value, match });
+  }
+  return { malware, iocs, targets };
 }
 
 function detect(seed: string) {
@@ -55,13 +70,19 @@ function detect(seed: string) {
 export default function NewResearch() {
   const { workspaces, activeWorkspace, meta } = useApp();
   const { data: malwareLib } = useApi<{ items: { name: string }[] }>("/api/library/malware");
+  const { data: clientAssets } = useApi<ClientAssetList>("/api/client-assets");
   const router = useRouter();
   const wsHref = useWsHref();
   const toast = useToast();
-  const [seed, setSeed] = useState("");
+  // Threat Radar's "Launch full research run" pre-seeds the threat and client context: ?seed=…&targets=<ws>&from=radar
+  const params = useSearchParams();
+  const fromRadar = params.get("from") === "radar";
+  const fromDigest = params.get("from") === "digest";
+  const [seed, setSeed] = useState(() => params.get("seed") ?? "");
   const [removed, setRemoved] = useState<string[]>([]);
-  const [seedUrls, setSeedUrls] = useState<string[]>([]);
-  const [wsIds, setWsIds] = useState<string[]>([]);
+  // Digest "Start research" passes every cluster source as ?url=…; they become S1..SN in Source discovery.
+  const [seedUrls, setSeedUrls] = useState<string[]>(() => params.getAll("url"));
+  const [wsIds, setWsIds] = useState<string[]>(() => params.getAll("targets"));
   const [platforms, setPlatforms] = useState<string[]>([]);
   const [touchedPlatforms, setTouchedPlatforms] = useState(false);
   const [vendors, setVendors] = useState<string[] | null>(null);
@@ -92,14 +113,18 @@ export default function NewResearch() {
 
   const dseed = useDebounced(seed, 300);
   const found = useMemo(() => detect(dseed), [dseed]);
-  const intel = useMemo(() => detectIntel(dseed, (malwareLib?.items ?? []).map((m) => m.name)), [dseed, malwareLib]);
+  const intel = useMemo(() => detectIntel(dseed, (malwareLib?.items ?? []).map((m) => m.name), clientAssets), [dseed, malwareLib, clientAssets]);
   const shortIoc = (v: string) => (v.length > 20 ? `${v.slice(0, 10)}…${v.slice(-6)}` : v);
-  const chips = [
+  const chips: { key: string; label: string; dot?: string; asset?: boolean; title?: string }[] = [
     ...found.cves.map((c) => ({ key: c, label: c, dot: CLASSIFICATION.cve.color })),
     ...found.actors.map((a) => ({ key: a, label: a, dot: CLASSIFICATION.actor.color })),
     ...intel.malware.map((m) => ({ key: `mal:${m}`, label: m, dot: CLASSIFICATION.intel.color })),
     ...intel.iocs.slice(0, 6).map((i) => ({ key: `ioc:${i.value}`, label: `${i.type === "hash" ? "Hash" : i.type === "ip" ? "IP" : "Domain"} ${shortIoc(i.value)}`, dot: CLASSIFICATION.detection.color })),
     ...(intel.iocs.length > 6 ? [{ key: "ioc:more", label: `+${intel.iocs.length - 6} IoCs`, dot: CLASSIFICATION.detection.color }] : []),
+    ...intel.targets.map((t) => ({
+      key: `asset:${t.value}`, label: `Target asset ${shortIoc(t.value)} · ${t.match.workspace_name}`, dot: "var(--g-400)", asset: true,
+      title: `Belongs to ${t.match.workspace_name} (${t.match.matched}). Kept out of IoC hunts and reputation lookups.`,
+    })),
     ...(found.urls.length ? [{ key: "urls", label: `${found.urls.length} URL${found.urls.length > 1 ? "s" : ""}`, dot: CLASSIFICATION.intel.color }] : []),
   ].filter((c) => !removed.includes(c.key));
 
@@ -154,6 +179,16 @@ export default function NewResearch() {
         description="Turn a threat headline into a configured run. The pipeline collects sources, reads them and builds a draft report."
         actions={<ButtonLink href={wsHref("/research/intake")} icon={<Mail />}>Import email</ButtonLink>} />
       <div className="max-w-form space-y-8">
+        {fromDigest && (
+          <Alert tone="info" title="Pre-filled from the Digest">
+            All {seedUrls.length} source{seedUrls.length === 1 ? "" : "s"} of the cluster are seed URLs, so Source discovery keeps every one of them (S1–S{seedUrls.length}).
+          </Alert>
+        )}
+        {fromRadar && (
+          <Alert tone="info" title="Pre-filled from Threat Radar">
+            The seed carries the threat and the client&apos;s matched technology, telemetry and gaps. Review it, then start the run.
+          </Alert>
+        )}
         {Object.keys(errors).length > 0 && (
           <div ref={summaryRef} tabIndex={-1}>
             <Alert tone="danger" title="Fix these before starting">
@@ -180,7 +215,10 @@ export default function NewResearch() {
               {chips.length > 0 && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <span className="text-caption text-fg-muted">Detected:</span>
-                  {chips.map((c) => <Chip key={c.key} dot={c.dot} onRemove={() => setRemoved([...removed, c.key])}>{c.label}</Chip>)}
+                  {chips.map((c) => (
+                    <Chip key={c.key} dot={c.asset ? undefined : c.dot} icon={c.asset ? <Building2 /> : undefined} title={c.title}
+                      onRemove={() => setRemoved([...removed, c.key])}>{c.label}</Chip>
+                  ))}
                 </div>
               )}
             </Field>

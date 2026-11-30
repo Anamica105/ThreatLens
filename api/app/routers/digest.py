@@ -38,3 +38,22 @@ def digest_run(user: User = Depends(current_user)):
         raise HTTPException(403, "Only a lead or admin can send the digest")
     threading.Thread(target=digest.run_digest, name="digest-manual", daemon=True).start()
     return {"started": True}
+
+
+@router.get("/clusters")
+def digest_clusters(hours: int = 36, db: Session = Depends(get_db)):
+    """Daily Emerging-Threat Digest page: ranked DigestClusters from stored feed items plus the morning briefing."""
+    from .. import digest_view
+
+    return digest_view.page(db, max(6, min(hours, 168)))
+
+
+@router.post("/refresh", status_code=202)
+def digest_refresh(user: User = Depends(current_user)):
+    """Pull every feed now (background). Leads and admins only: it hits every publisher."""
+    from .. import feeds
+
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(403, "Only a lead or admin can refresh the feeds")
+    threading.Thread(target=feeds.ingest, name="feeds-manual", daemon=True).start()
+    return {"started": True}

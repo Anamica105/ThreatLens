@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ r.id }} · {{ persona_meta.label }} — {{ rec.title }}</title>
+<style>
+  :root { --g-25:#F8FAFC; --g-50:#F1F5F9; --g-100:#E2E8F0; --g-200:#CBD5E1; --g-500:#5B6577; --g-600:#475569; --g-700:#334155; --g-900:#0F172A; --accent:#4F46E5; }
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--g-900); font-size: 10.5pt; line-height: 15pt; margin: 0; background: #fff; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0; }
+  code, pre, .mono { font-family: "Cascadia Mono", Consolas, monospace; }
+  h1 { font-size: 21pt; line-height: 27pt; margin: 0 0 6pt; font-weight: 700; }
+  h2 { font-size: 13.5pt; line-height: 19pt; margin: 18pt 0 6pt; font-weight: 600; border-bottom: 1px solid var(--g-100); padding-bottom: 3pt; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 10pt 0 4pt; font-weight: 600; break-after: avoid; }
+  p { margin: 0 0 7pt; }
+  .eyebrow { font-size: 8.5pt; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: {{ brand_color }}; }
+  .muted { color: var(--g-500); }
+  .head { border-left: 4px solid {{ sev.solid }}; padding: 2pt 0 2pt 12pt; margin-bottom: 12pt; }
+  .badges { display: flex; flex-wrap: wrap; gap: 5pt; margin: 6pt 0; }
+  .badge { font-size: 8.5pt; font-weight: 600; padding: 2pt 7pt; border-radius: 3pt; background: var(--g-50); color: var(--g-700); }
+  .badge.sev { background: {{ sev.soft }}; color: {{ sev.text }}; }
+  .badge.red { background: #FDECEC; color: #991B1B; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8pt; margin: 8pt 0; }
+  .tile { border: 1px solid var(--g-100); border-radius: 6pt; padding: 7pt 9pt; break-inside: avoid; }
+  .tile .k { font-size: 8pt; color: var(--g-500); font-weight: 600; }
+  .tile .v { font-size: 15pt; font-weight: 700; margin-top: 2pt; }
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; line-height: 12pt; margin: 4pt 0 10pt; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th { text-align: left; background: var(--g-25); color: var(--g-600); font-weight: 600; border-bottom: 1px solid var(--g-200); padding: 4pt 6pt; }
+  td { border-bottom: 1px solid var(--g-100); padding: 4pt 6pt; vertical-align: top; }
+  pre { background: var(--g-25); border: 1px solid var(--g-100); border-radius: 5pt; padding: 6pt 8pt; font-size: 8pt; line-height: 11pt; white-space: pre-wrap; word-break: break-all; margin: 3pt 0 8pt; break-inside: avoid; }
+  .callout { border: 1px solid var(--g-200); background: var(--g-25); border-radius: 6pt; padding: 8pt 10pt; margin: 6pt 0 10pt; break-inside: avoid; }
+  .prio { display: inline-block; font-weight: 700; color: #fff; background: {{ sev.solid }}; border-radius: 3pt; padding: 1pt 7pt; margin-right: 6pt; }
+  ul { margin: 2pt 0 8pt 14pt; padding: 0; }
+  li { margin: 2pt 0; }
+  .check li { list-style: none; margin-left: -14pt; }
+  .check li::before { content: "☐ "; color: var(--g-500); }
+  .foot { margin-top: 18pt; font-size: 8pt; color: var(--g-500); border-top: 1px solid var(--g-100); padding-top: 6pt; }
+</style>
+</head>
+<body><div class="wrap">
+
+<div class="head">
+  <div class="eyebrow">{{ persona_meta.label }} · {{ client }}</div>
+  <h1>{{ rec.title }}</h1>
+  <div class="badges">
+    <span class="badge sev">{{ sev.label }}</span>
+    <span class="badge {% if tlp == 'RED' %}red{% endif %}">TLP:{{ tlp }}</span>
+    <span class="badge">{{ r.id }} · v{{ r.version }}</span>
+    {% if kev_count %}<span class="badge red">{{ kev_count }} in CISA KEV</span>{% endif %}
+    <span class="badge">For: {{ persona_meta.audience }}</span>
+  </div>
+</div>
+
+{% if persona == "ciso_brief" %}
+  <div class="callout"><span class="prio">{{ priority.level }}</span><b>{{ priority.label }}</b> <span class="muted">· {{ priority.why }}</span></div>
+  <h2>What happened</h2>
+  {% for p in (rec.executive_summary or "").split("\n\n") if p.strip() %}<p>{{ p }}</p>{% endfor %}
+
+  <h2>Business risk{% if sector_profile %} for {{ sector_profile.label }}{% endif %}</h2>
+  <p>{{ (rec.impact or {}).business_impact }}</p>
+  {% if (rec.impact or {}).blast_radius %}<p class="muted">Blast radius: {{ rec.impact.blast_radius }}</p>{% endif %}
+  {% if sector %}
+  <div class="grid">
+    <div class="tile"><div class="k">Sector relevance</div><div class="v">{{ sector.score }}/100</div><div class="muted">{{ sector.band|title }}</div></div>
+    <div class="tile"><div class="k">Threat actors</div><div class="v">{{ rec.threat_actors|length }}</div><div class="muted">{{ rec.threat_actors|map(attribute='name')|join(', ') or '—' }}</div></div>
+    <div class="tile"><div class="k">Sectors named in reporting</div><div class="v">{{ target_sectors|length }}</div><div class="muted">{{ target_sectors|join(', ') or '—' }}</div></div>
+  </div>
+  <ul>{% for f in sector.factors %}<li>{{ f.evidence }}</li>{% else %}<li class="muted">No sector-specific targeting signal in the reporting.</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if sector_profile %}
+  <h2>Regulatory and operational impact</h2>
+  <table><thead><tr><th style="width:30%">Driver</th><th>What it means for this incident</th></tr></thead><tbody>
+  {% for d in sector_profile.impact_drivers %}<tr><td><b>{{ d.regulation }}</b></td><td>{{ d.note }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+
+  <h2>Remediation priority</h2>
+  {% for title, items in [("Now (0–48 h)", immediate), ("Next (2–30 days)", short_term), ("Strategic", strategic)] if items %}
+  <h3>{{ title }}</h3><ul>{% for x in items %}<li>{{ x.action }}{% if x.owner_role %} <span class="muted">· {{ x.owner_role }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% endfor %}
+  {% if result %}<h2>Hunt status for {{ client }}</h2><p><b>{{ result_style.label }}</b>{% if result.summary %} · {{ result.summary }}{% endif %}</p>{% endif %}
+
+{% elif persona == "soc_hunt_pack" %}
+  <div class="grid">
+    <div class="tile"><div class="k">Hunt queries</div><div class="v">{{ pack_queries|length }}</div><div class="muted">{{ dialect|upper if dialect else 'all platforms' }}</div></div>
+    <div class="tile"><div class="k">Active IoCs</div><div class="v">{{ active_iocs|length }}</div><div class="muted">{{ inactive_iocs }} expired / suppressed left out</div></div>
+    <div class="tile"><div class="k">ATT&amp;CK techniques</div><div class="v">{{ rec.mitre|map(attribute='technique_id')|unique|list|length }}</div></div>
+  </div>
+
+  <h2>Prerequisites checklist</h2>
+  <ul class="check">
+    {% for p in prereqs %}<li><b>{{ p.label }}</b>{% if p.windows %} — {{ p.windows }}{% endif %}</li>{% endfor %}
+    {% for g in gaps %}<li><b>Gap:</b> {{ g.detail or g.data_source }}</li>{% endfor %}
+  </ul>
+
+  <h2>Hunt queries{% if mapping_workspace %} (mapped for {{ mapping_workspace }}){% endif %}</h2>
+  {% for q in pack_queries %}
+    <h3>{{ q.title }} <span class="muted">· {{ platform_name(q.platform) }} · {{ q.type|upper }}</span></h3>
+    <pre>{{ q.mapped_body or q.body }}</pre>
+    {% if q.fp_notes %}<p class="muted">False positives: {{ q.fp_notes }}</p>{% endif %}
+  {% else %}<p class="muted">No hunt queries in this record.</p>{% endfor %}
+
+  {% if fp_notes %}
+  <h2>False-positive notes</h2>
+  <table><thead><tr><th style="width:38%">Detection</th><th>Note</th></tr></thead><tbody>
+  {% for f in fp_notes %}<tr><td>{{ f.title }}</td><td>{{ f.note }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+
+  <h2>Active IoCs</h2>
+  <p class="muted">Only indicators within their TTL that are not suppressed (CDN, resolvers, allow-listed, excluded). Behavioural hunts above do not expire.</p>
+  <table><thead><tr><th>Type</th><th>Value (defanged)</th><th>Verdict</th><th>Confidence</th><th>Valid until</th></tr></thead><tbody>
+  {% for i in active_iocs %}<tr><td>{{ i.type }}</td><td class="mono">{{ i.value }}</td><td>{{ i.verdict }}</td><td>{{ i.confidence }}</td><td>{{ (i.valid_until or 'no expiry')[:10] }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No active indicators.</td></tr>{% endfor %}
+  </tbody></table>
+
+{% else %}
+  <div class="callout"><span class="prio">{{ priority.level }}</span><b>{{ priority.label }}</b> <span class="muted">· {{ priority.why }}</span></div>
+  <h2>Affected software and vulnerabilities</h2>
+  <table><thead><tr><th>CVE</th><th>CVSS</th><th>KEV</th><th>EPSS</th><th>Affected</th><th>Fixed in / patch</th></tr></thead><tbody>
+  {% for v in vulns %}<tr>
+    <td class="mono"><b>{{ v.cve }}</b></td><td>{{ v.cvss or '—' }}</td>
+    <td>{% if v.kev_added %}Yes · added {{ v.kev_added }}{% if v.kev_due_date %} · due {{ v.kev_due_date }}{% endif %}{% else %}No{% endif %}</td>
+    <td>{{ ('%.0f%%'|format(v.epss * 100)) if v.epss is not none else '—' }}</td>
+    <td>{{ v.affected_products|join(', ') }}</td>
+    <td>{{ v.fixed_versions|join(', ') }}{% if v.patch_kb %}<br><span class="mono">{{ v.patch_kb|join(', ') }}</span>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="6" class="muted">No CVEs in this record; see the actions below.</td></tr>{% endfor %}
+  </tbody></table>
+
+  <h2>Patch and remediation actions</h2>
+  {% for title, items in [("Now (0–48 h)", immediate), ("Next (2–30 days)", short_term), ("Strategic", strategic)] if items %}
+  <h3>{{ title }}</h3>
+  <table><thead><tr><th>Action</th><th style="width:22%">Owner</th></tr></thead><tbody>
+  {% for x in items %}<tr><td>{{ x.action }}</td><td>{{ x.owner_role or '—' }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endfor %}
+
+  {% if workarounds %}
+  <h2>Workarounds until patched</h2>
+  <ul>{% for x in workarounds %}<li>{{ x.action }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if rec.patching_insufficient %}<div class="callout"><b>Patching alone is not enough.</b> Follow the post-patch actions above (for example, rotating keys or secrets).</div>{% endif %}
+{% endif %}
+
+<div class="foot">
+  {{ r.id }} · generated {{ now }} · same grounded record as the full report ({{ report_url }}). {% if branding.disclaimer %}{{ branding.disclaimer }}{% endif %}
+</div>
+</div></body>
+</html>

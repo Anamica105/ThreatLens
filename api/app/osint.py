@@ -36,7 +36,8 @@ CACHE_TTL = timedelta(hours=24)
 # Age in days per IoC type, counted from the indicator's *intel* first-seen (earliest vendor source publication date,
 # or the earliest first-seen an OSINT provider reports), never from when ThreatLens stored it. None = never expires.
 # Editable in Settings > OSINT (Setting "ioc_expiry_days"). Types not listed never expire.
-EXPIRY_DEFAULTS: dict[str, int | None] = {"ipv4": 90, "ipv6": 90, "domain": 180, "url": 90, "sha256": None, "sha1": None, "md5": None}
+# IPs churn fastest (cheap VPS / residential proxies), domains slower, file hashes stay meaningful for a year.
+EXPIRY_DEFAULTS: dict[str, int | None] = {"ipv4": 14, "ipv6": 14, "domain": 60, "url": 60, "sha256": 365, "sha1": 365, "md5": 365}
 EXPIRY_DAYS = EXPIRY_DEFAULTS  # backwards-compatible name
 EXPIRY_SETTING = "ioc_expiry_days"
 

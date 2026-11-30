@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import datetime, timezone
 
 from ..config import get_settings
@@ -78,7 +79,12 @@ def queries_run_by_type(rec: dict, queries_run: list[str]) -> dict[str, int]:
 
 
 def build(db, r: Research, workspace_id: str | None, sections: dict | None = None) -> dict:
-    rec = r.record or {}
+    from .. import ioc_lifecycle, osint
+
+    # Exports carry only ACTIVE indicators: expired and suppressed ones stay in the record but never reach a client.
+    rec = ioc_lifecycle.annotate(copy.deepcopy(r.record or {}), osint.get_expiry(db), created=r.created_at)
+    inactive_iocs = [i for i in rec.get("iocs", []) if i.get("state") != "active"]
+    rec["iocs"] = ioc_lifecycle.active(rec)
     ws = db.get(Workspace, workspace_id) if workspace_id else None
     sev = SEV.get(rec.get("severity") or r.severity, SEV["medium"])
     results = {x["workspace_id"]: x for x in rec.get("results", [])}
@@ -115,7 +121,8 @@ def build(db, r: Research, workspace_id: str | None, sections: dict | None = Non
         "brand_color": brand_color,
         "platform_name": lambda p: PLATFORM_BY_ID.get(p, {}).get("name", p), "qtype": QTYPE,
         "gaps": gaps, "sources": sources, "rail": rail, "rail_fill": rail_fill,
-        "top_ttps": rec.get("mitre", [])[:8], "key_iocs": [i for i in rec.get("iocs", []) if i.get("verdict") in ("malicious", "suspicious")][:10],
+        "top_ttps": rec.get("mitre", [])[:8], "inactive_iocs": len(inactive_iocs),
+        "key_iocs": sorted([i for i in rec.get("iocs", []) if i.get("verdict") in ("malicious", "suspicious")], key=lambda i: -i.get("confidence", 0))[:10],
         "now": fmt_utc(datetime.now(timezone.utc)), "fmt": fmt_utc, "RESULT": RESULT,
         "report_url": f"{get_settings().web_base_url}/research/{r.id}" + (f"?ws={workspace_id}" if workspace_id else ""),
         "client": ws.name if ws else "All workspaces", "branding": branding, "sections": s,
