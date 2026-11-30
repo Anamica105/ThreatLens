@@ -651,3 +651,124 @@ def lint(platform: str, body: str, techniques=None) -> list[str]:
             if key not in b:
                 issues.append(f"Sigma rule missing '{key}'")
     return issues
+
+
+_SQ_LANGS = ("spl", "kql_sentinel", "kql_defender", "aql", "cql", "esql")
+_COMMENT = re.compile(r"^\s*(//|#|--|`comment)")
+_SIGMA_WORDS = {"and", "or", "not", "of", "all", "them", "1", "any"}
+
+
+def _pos(body: str, idx: int) -> tuple[int, int]:
+    line = body.count("\n", 0, idx) + 1
+    return line, idx - (body.rfind("\n", 0, idx) + 1) + 1
+
+
+def _scan(body: str, platform: str) -> list[dict]:
+    """Single pass over the query: unmatched brackets and unterminated quotes with their position. Quote and bracket
+    characters inside strings, comments and regex literals are ignored; apostrophes inside words (don't) are text."""
+    out: list[dict] = []
+    stack: list[tuple[str, int]] = []
+    pairs = {")": "(", "]": "[", "}": "{"}
+    i, n = 0, len(body)
+    sq = platform in _SQ_LANGS
+    while i < n:
+        ch = body[i]
+        line_start = body.rfind("\n", 0, i) + 1
+        if i == line_start and _COMMENT.match(body[i:body.find("\n", i) if "\n" in body[i:] else n]):
+            i = body.find("\n", i) if "\n" in body[i:] else n
+            continue
+        if ch == '"' or (ch == "'" and sq and not (0 < i < n - 1 and body[i - 1].isalpha() and body[i + 1].isalpha())):
+            j = i + 1
+            while j < n and body[j] != ch:
+                j += 2 if body[j] == "\\" else 1
+            if j >= n:
+                ln, col = _pos(body, i)
+                out.append({"severity": "error", "message": f"Unterminated {'double' if ch == chr(34) else 'single'} quote", "line": ln, "column": col})
+                break
+            i = j + 1
+            continue
+        if ch in "([{":
+            stack.append((ch, i))
+        elif ch in ")]}":
+            if stack and stack[-1][0] == pairs[ch]:
+                stack.pop()
+            else:
+                ln, col = _pos(body, i)
+                out.append({"severity": "error", "message": f"Unmatched closing '{ch}'", "line": ln, "column": col})
+        i += 1
+    for ch, idx in stack[:3]:
+        ln, col = _pos(body, idx)
+        out.append({"severity": "error", "message": f"'{ch}' is never closed", "line": ln, "column": col})
+    return out
+
+
+def _pipes(body: str, platform: str) -> list[dict]:
+    if platform not in ("spl", "kql_sentinel", "kql_defender", "cql", "esql", "xql", "s1ql"):
+        return []
+    out = []
+    code = re.sub(r'"(?:\\.|[^"\\])*"', lambda m: " " * len(m.group(0)), body)  # keep offsets, drop string contents
+    for m in re.finditer(r"\|(?!\|)\s*(?=\||$)", code):
+        if m.start() > 0 and code[m.start() - 1] == "|":
+            continue  # second half of a || operator
+        ln, col = _pos(body, m.start())
+        msg = "Query ends with a pipe" if m.end() >= len(code.rstrip()) else "Empty pipe segment ( | | )"
+        out.append({"severity": "error", "message": msg, "line": ln, "column": col})
+    if platform == "spl" and re.search(r"\|\|", code):
+        m = re.search(r"\|\|", code)
+        ln, col = _pos(body, m.start())
+        out.append({"severity": "error", "message": "|| is not valid SPL; use OR", "line": ln, "column": col})
+    return out
+
+
+def _sigma(body: str) -> list[dict]:
+    import yaml
+
+    try:
+        doc = yaml.safe_load(body)
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        return [{"severity": "error", "message": f"Invalid YAML: {getattr(e, 'problem', None) or e}",
+                 "line": mark.line + 1 if mark else None, "column": mark.column + 1 if mark else None}]
+    if not isinstance(doc, dict):
+        return [{"severity": "error", "message": "Sigma rule must be a YAML mapping", "line": 1, "column": 1}]
+    out = [{"severity": "error", "message": f"Sigma rule missing '{k}'", "line": None, "column": None}
+           for k in ("title", "logsource", "detection") if k not in doc]
+    det = doc.get("detection") if isinstance(doc.get("detection"), dict) else None
+    if det is not None:
+        cond = det.get("condition")
+        if not cond:
+            out.append({"severity": "error", "message": "Sigma detection has no condition", "line": None, "column": None})
+        else:
+            names = [k for k in det if k != "condition"]
+            for tok in re.findall(r"[A-Za-z_][\w*]*", " ".join(cond if isinstance(cond, list) else [str(cond)])):
+                if tok.lower() in _SIGMA_WORDS:
+                    continue
+                if "*" in tok:
+                    if not any(re.fullmatch(tok.replace("*", ".*"), k) for k in names):
+                        out.append({"severity": "error", "message": f"Condition pattern '{tok}' matches no selection", "line": None, "column": None})
+                elif tok not in names:
+                    out.append({"severity": "error", "message": f"Condition references undefined selection '{tok}'", "line": None, "column": None})
+    return out
+
+
+def lint_issues(platform: str, body: str, techniques=None) -> list[dict]:
+    """Structured lint: [{severity: error|warning, message, line, column}]. Errors mean the query will not run as
+    written (unbalanced quotes / brackets, empty pipes, invalid Sigma); warnings are dialect hints."""
+    b = (body or "").strip("\n")
+    if not b.strip():
+        return [{"severity": "error", "message": "Query is empty", "line": 1, "column": 1}]
+    issues = _scan(b, platform) if platform != "sigma" else []
+    issues += _pipes(b, platform)
+    if platform == "sigma":
+        issues += _sigma(b)
+    seen = {i["message"] for i in issues}
+    for m in lint(platform, b, techniques):
+        # The legacy checks overlap with the scan for quotes / brackets; keep only what the scan did not already say.
+        if m.startswith("Unbalanced") and any(s.startswith(("Unterminated", "Unmatched", "'", "Invalid YAML")) for s in seen):
+            continue
+        if m.startswith("Sigma rule missing") and platform == "sigma":
+            continue
+        if m not in seen:
+            issues.append({"severity": "error" if m.startswith(("Unbalanced", "AQL must", "ES|QL must")) else "warning",
+                           "message": m, "line": None, "column": None})
+    return issues

@@ -388,3 +388,17 @@ def export_history(db: Session = Depends(get_db), limit: int = 100):
     return [{"id": x.id, "research_id": x.research_id, "workspace": ws_names.get(x.workspace_id or "", "All workspaces"),
              "format": x.format, "scope": x.scope, "params": x.params, "file_name": x.file_name, "user": user_dict(users.get(x.user_id)),
              "created_at": iso(x.created_at)} for x in rows]
+
+
+class LintIn(BaseModel):
+    platform: str
+    body: str = Field(max_length=100_000)
+
+
+@router.post("/lint")
+def lint_query(body: LintIn):
+    """Structured lint for the query editors: errors block saving, warnings are dialect hints."""
+    if body.platform not in detection.PLATFORM_IDS:
+        raise HTTPException(422, f"Unknown platform: {body.platform}")
+    issues = detection.lint_issues(body.platform, body.body)
+    return {"ok": not any(i["severity"] == "error" for i in issues), "issues": issues}

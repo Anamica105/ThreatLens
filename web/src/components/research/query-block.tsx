@@ -15,6 +15,34 @@ import { Menu } from "../ui/overlay";
 import { ProvenanceBadge, SourceChips } from "./provenance";
 import { StatusPicker, useOptimisticStatus, type MappedFields } from "./hunts/query-lifecycle";
 import { highlight } from "./syntax";
+import { useLint } from "@/lib/lint";
+
+/** Query editor with live lint: errors (with line:col) block saving so a broken query is never stored or copied. */
+function QueryEditor({ platform, draft, setDraft, saving, onCancel, onSave }:
+  { platform: string; draft: string; setDraft: (v: string) => void; saving: boolean; onCancel: () => void; onSave: () => void }) {
+  const { issues, errors, pending } = useLint(platform, draft);
+  return (
+    <div className="space-y-2 border-t border-line p-3">
+      <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} invalid={errors.length > 0}
+        className="min-h-[200px] font-mono text-mono" spellCheck={false} aria-label="Query text" aria-describedby="query-lint" />
+      <div id="query-lint" aria-live="polite" className="space-y-0.5 text-body-sm">
+        {issues.map((i, k) => (
+          <p key={k} className={clsx("flex items-start gap-1.5", i.severity === "error" ? "text-danger" : "text-warning")}>
+            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+            {i.line != null && <span className="font-mono text-mono-sm tabular">{i.line}:{i.column}</span>}
+            <span>{i.message}</span>
+          </p>
+        ))}
+        {!pending && issues.length === 0 && <p className="text-caption text-success">Syntax check passed</p>}
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button size="sm" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" variant="primary" loading={saving} onClick={onSave} disabled={errors.length > 0 || pending}
+          disabledReason={errors.length ? `Fix ${errors.length} syntax error${errors.length > 1 ? "s" : ""} first` : undefined}>Save query</Button>
+      </div>
+    </div>
+  );
+}
 
 export function CodeView({ body, platform, maxLines = 18 }: { body: string; platform: string; maxLines?: number }) {
   const [all, setAll] = useState(false);
@@ -121,13 +149,8 @@ export function QueryBlock({ title, refId, queries, workspace, mapped, gaps, onP
         <p className="px-4 pb-2 text-caption text-fg-muted">Raw query · pick a workspace to apply its field mappings.</p>
       )}
       {editing ? (
-        <div className="space-y-2 border-t border-line p-3">
-          <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-[200px] font-mono text-mono" spellCheck={false} aria-label="Query text" />
-          <div className="flex justify-end gap-2">
-            <Button size="sm" onClick={() => setEditing(false)}>Cancel</Button>
-            <Button size="sm" variant="primary" loading={saving} onClick={async () => { setSaving(true); try { await onPatch!(q.id, { body: draft }); setEditing(false); } catch { /* onPatch reports */ } finally { setSaving(false); } }}>Save query</Button>
-          </div>
-        </div>
+        <QueryEditor platform={q.platform} draft={draft} setDraft={setDraft} saving={saving} onCancel={() => setEditing(false)}
+          onSave={async () => { setSaving(true); try { await onPatch!(q.id, { body: draft }); setEditing(false); } catch { /* onPatch reports */ } finally { setSaving(false); } }} />
       ) : (
         <div className="border-t border-line"><CodeView body={body} platform={q.platform} /></div>
       )}
