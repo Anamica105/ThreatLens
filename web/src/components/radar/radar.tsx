@@ -9,9 +9,11 @@ import { useApp, useWsHref } from "../providers";
 import { CodeView } from "../research/query-block";
 import { Badge, Pill, SeverityBadge } from "../ui/badges";
 import { ButtonLink, CopyButton } from "../ui/button";
-import { Alert } from "../ui/feedback";
+import { Alert, SkeletonRows } from "../ui/feedback";
 import { Segmented, Select } from "../ui/forms";
 import { Drawer } from "../ui/overlay";
+import { HunterCockpit, type CockpitDetection, type CockpitReliability } from "../hunt/cockpit";
+import { useApi } from "@/lib/hooks";
 import { relative, utc } from "@/lib/format";
 import { BAND, DIALECT_LABEL } from "@/lib/sectors";
 import {
@@ -148,6 +150,8 @@ export function ThreatCard({ threat, filters, onOpen }:
           {mappings.map((m) => <ClientBadge key={m.workspace_id} m={m} onClick={() => onOpen(threat.id, m.workspace_id)} />)}
         </div>
       </section>
+
+      <ThreatCockpit threatId={threat.id} />
     </article>
   );
 }
@@ -524,5 +528,23 @@ function HuntPackQueries({ mapping }: { mapping: ClientThreatMapping }) {
         </div>
       ))}
     </div>
+  );
+}
+
+
+/** Hunter's Cockpit on a Threat Radar card: Sigma-canonical detections for every tool from the threat's archetype,
+ *  next to the client-specific hunt pack (in each client's drawer). */
+function ThreatCockpit({ threatId }: { threatId: string }) {
+  const { data } = useApi<{ archetype: { id: string; label: string }; brief: string[]; prerequisites: string[]; reliability: CockpitReliability;
+    detections: CockpitDetection[] }>(`/api/radar/threats/${encodeURIComponent(threatId)}/cockpit`);
+  return (
+    <section className="border-t border-line px-4 py-3.5" aria-label="Hunter's Cockpit">
+      <h3 className="text-h4 font-semibold">Hunter&apos;s Cockpit</h3>
+      <p className="mb-3 text-caption text-fg-muted">
+        {data ? <>{data.archetype.label} detections in 12 tools (Broad Sweep / Strict). Each client&apos;s drawer has the hunt pack tuned to this threat and that client&apos;s indexes.</> : "Loading detections…"}
+      </p>
+      {data ? <HunterCockpit id={`radar-${threatId}`} brief={data.brief} prerequisites={data.prerequisites} reliability={data.reliability} detections={data.detections} />
+        : <SkeletonRows rows={3} />}
+    </section>
   );
 }

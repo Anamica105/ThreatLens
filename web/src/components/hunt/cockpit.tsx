@@ -16,7 +16,7 @@ import { QuerySwitcher } from "./query-switcher";
 export interface CockpitReliability {
   codes: (ReliabilityCode | string)[];
   kev?: { listed: boolean; date_added?: string | null; due_date?: string | null; ransomware?: string | null } | null;
-  epss?: { epss: number; percentile: number; date?: string | null } | null;
+  epss?: { epss: number; percentile?: number | null; date?: string | null } | null;
   corroborated?: boolean;
   note?: string;
 }
@@ -115,7 +115,7 @@ function ReliabilityPanel({ r }: { r: CockpitReliability }) {
       <div className="flex flex-wrap items-center gap-1.5">
         {r.kev?.listed && <Pill tone="danger" icon={<Flame />}>CISA KEV{r.kev.date_added ? ` · ${r.kev.date_added}` : ""}</Pill>}
         {r.epss && <Pill tone={r.epss.epss >= 0.5 ? "danger" : r.epss.epss >= 0.1 ? "warning" : "muted"} icon={<Gauge />}>
-          EPSS {(r.epss.epss * 100).toFixed(1)}% · p{Math.round(r.epss.percentile * 100)}</Pill>}
+          EPSS {(r.epss.epss * 100).toFixed(1)}%{r.epss.percentile != null ? ` · p${Math.round(r.epss.percentile * 100)}` : ""}</Pill>}
         {r.codes.map((c) => <ReliabilityBadge key={c} code={c} />)}
         {!r.codes.length && !r.kev?.listed && <span className="text-caption text-fg-muted">No rated sources</span>}
       </div>

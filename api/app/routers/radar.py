@@ -307,3 +307,15 @@ def zero_day(body: ZeroDayIn, db: Session = Depends(get_db)):
         return zeroday.brief(db, body.cve, body.product.strip(), body.description.strip())
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+
+
+@router.get("/radar/threats/{tid}/cockpit")
+def threat_cockpit(tid: str, db: Session = Depends(get_db)):
+    """Hunter's Cockpit for one Threat Radar threat: brief, prerequisites, reliability and 12-dialect detections."""
+    from .. import cockpit
+    from ..models import ActiveThreat
+
+    t = db.get(ActiveThreat, tid)
+    if t is None:
+        raise HTTPException(404, "Threat not found")
+    return cockpit.for_threat(db, t)

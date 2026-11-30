@@ -1,12 +1,11 @@
 "use client";
 
 import { Crosshair } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badges";
 import { SkeletonRows } from "@/components/ui/feedback";
 import { defaultDialect, isDialect, type Detection, type DialectId, type Variant } from "@/lib/dialects";
 import { useApi, useLocalStorage } from "@/lib/hooks";
-import { QuerySwitcher } from "./query-switcher";
+import { HunterCockpit } from "./cockpit";
+import type { ResearchDetail } from "@/lib/types";
 
 /** Dialect + variant shared by every query card on a page. Starts on the client's own dialect; the analyst's last pick
  *  is remembered per browser. */
@@ -18,43 +17,32 @@ export function useDialect(ws?: { platforms?: string[]; dialect?: string | null 
   return { dialect, setDialect: (d: DialectId) => setPicked(d), variant, setVariant, clientDialect: fallback };
 }
 
-export function DetectionCard({ det, dialect, onDialect, variant, onVariant }:
-  { det: Detection; dialect: DialectId; onDialect: (d: DialectId) => void; variant: Variant; onVariant: (v: Variant) => void }) {
-  return (
-    <article className="space-y-2" id={`det-${det.id}`}>
-      <header className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-mono-sm text-fg-muted">{det.id}</span>
-        <h4 className="text-h4 font-semibold">{det.title}</h4>
-        <Badge tone="muted">{det.category_label}</Badge>
-        {det.technique_ids.map((t) => <Badge key={t} tone="accent" mono>{t}</Badge>)}
-      </header>
-      {det.logic && <p className="text-body-sm text-fg-strong">{det.logic}</p>}
-      <QuerySwitcher queries={det.queries} dialect={dialect} onDialect={onDialect} variant={variant} onVariant={onVariant}
-        same={det.same} summaries={{ broad: det.broad_summary, strict: det.strict_summary }} />
-      {det.fp_notes && <p className="text-caption text-fg-muted"><span className="font-semibold">False positives:</span> {det.fp_notes}</p>}
-    </article>
-  );
-}
-
-/** Every detection opportunity of a research record, Sigma-canonical, in 12 dialects × Broad / Strict. */
-export function PrecisionDetections({ researchId, ws, version }: { researchId: string; ws?: { id?: string; platforms?: string[]; dialect?: string | null } | null; version?: number | string }) {
-  const { data, error } = useApi<{ detections: Detection[] }>(`/api/research/${researchId}/detections?v=${version ?? ""}`);
-  const { dialect, setDialect, variant, setVariant } = useDialect(ws);
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+/** Research Hunts tab: the record's detection opportunities in the Hunter's Cockpit. */
+export function ResearchCockpit({ d, ws }: { d: ResearchDetail; ws?: { id?: string; platforms?: string[]; dialect?: string | null } | null }) {
+  const { data, error } = useApi<{ detections: Detection[] }>(`/api/research/${d.id}/detections?v=${d.version ?? ""}`);
   if (error) return null;
-  if (!data || !ready) return <SkeletonRows rows={3} />;
+  if (!data) return <SkeletonRows rows={3} />;
   if (!data.detections.length) return null;
+  const rec = d.record;
+  const summary = rec.executive_summary || rec.title;
+  const first = summary.includes(". ") ? summary.slice(0, summary.indexOf(". ") + 1) : summary;
+  const appl = ws?.id ? rec.applicability?.find((a) => a.workspace_id === ws.id) : undefined;
+  const who = appl ? `${appl.status.replace(/_/g, " ")} for this client: ${appl.reason}`
+    : rec.affected_technologies?.length ? `Affects ${rec.affected_technologies.slice(0, 4).join(", ")}.` : "Check which clients run the affected technology.";
+  const act = rec.recommendations?.find((r) => r.horizon === "immediate")?.action
+    ?? `Start with the Broad Sweep for ${data.detections[0].title.toLowerCase()}, then confirm hits with Strict.`;
+  const vuln = rec.vulnerabilities?.find((v) => v.kev_added) ?? rec.vulnerabilities?.[0];
   return (
-    <section className="space-y-4" aria-labelledby="precision-h">
+    <section className="space-y-3" aria-labelledby="cockpit-h">
       <div>
-        <h3 id="precision-h" className="flex items-center gap-2 text-h3 font-semibold"><Crosshair className="size-5" />Precision detections</h3>
-        <p className="text-body-sm text-fg-muted">Sigma-canonical, transpiled deterministically to 12 tools and linted. Broad Sweep keeps the anchor
-          conditions for estate-wide hunting; Strict adds every condition and exclusion.</p>
+        <h3 id="cockpit-h" className="flex items-center gap-2 text-h3 font-semibold"><Crosshair className="size-5" />Hunter&apos;s Cockpit</h3>
+        <p className="text-body-sm text-fg-muted">Sigma-canonical detections in 12 tools. Broad Sweep for estate-wide first passes, Strict for alerting.</p>
       </div>
-      {data.detections.map((det) => (
-        <DetectionCard key={det.id} det={det} dialect={dialect} onDialect={setDialect} variant={variant} onVariant={setVariant} />
-      ))}
+      <HunterCockpit id={`research-${d.id}`} ws={ws} detections={data.detections} brief={[first, who, act]}
+        prerequisites={(rec.log_sources_required ?? []).map((l) => l.label || l.data_source)}
+        reliability={{ codes: rec.corroboration?.codes ?? [], corroborated: rec.corroboration ? rec.corroboration.state === "corroborated" : undefined,
+          kev: vuln?.kev_added ? { listed: true, date_added: vuln.kev_added } : null,
+          epss: vuln?.epss != null ? { epss: vuln.epss } : null }} />
     </section>
   );
 }

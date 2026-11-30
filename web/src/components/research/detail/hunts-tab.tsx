@@ -13,7 +13,7 @@ import { Segmented } from "../../ui/forms";
 import { statusLabel, type MappedFields, type ResearchQueriesResponse } from "../hunts/query-lifecycle";
 import { groupAnchor, groupQueries, sourceIndex } from "../provenance";
 import { QueryBlock } from "../query-block";
-import { PrecisionDetections } from "@/components/hunt/precision-detections";
+import { ResearchCockpit } from "@/components/hunt/precision-detections";
 import { tacticScope, type DetailProps } from "./common";
 import { TacticFilterChip } from "../kill-chain";
 
@@ -94,7 +94,7 @@ export function HuntsTab({ d, reload, canEdit, ws, tacticFilter, setTacticFilter
   }
   return (
     <div className="min-w-0 space-y-8">
-      <PrecisionDetections researchId={d.id} ws={workspace} version={d.version} />
+      <ResearchCockpit d={d} ws={workspace} />
       {tacticFilter && (
         <TacticFilterChip tactic={d.rail.find((t) => t.id === tacticFilter)} count={detections.length} total={allDetections.length}
           noun="detections" onClear={() => setTacticFilter?.(null)} />
