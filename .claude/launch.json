@@ -14,6 +14,13 @@
       "runtimeArgs": ["run", "dev", "--prefix", "D:\\ThreatLense\\web"],
       "cwd": "D:\\ThreatLense\\web",
       "port": 3000
+    },
+    {
+      "name": "video-studio",
+      "runtimeExecutable": "C:\\Program Files\\nodejs\\npx.cmd",
+      "runtimeArgs": ["remotion", "studio", "src/index.ts", "--port", "3100", "--no-open"],
+      "cwd": "D:\\ThreatLense\\video",
+      "port": 3100
     }
   ]
 }
