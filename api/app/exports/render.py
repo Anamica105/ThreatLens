@@ -66,6 +66,18 @@ def pdf(vm: dict) -> bytes:
     return html_to_pdf(report_html(vm), vm["client"], tlp, f"{vm['r'].id} · {vm['client']}")
 
 
+def persona_html(vm: dict, persona: str) -> str:
+    from . import personas
+
+    return _env.get_template("persona.html").render(**personas.build(vm, persona))
+
+
+def persona_pdf(vm: dict, persona: str) -> bytes:
+    from .personas import PERSONAS
+
+    return html_to_pdf(persona_html(vm, persona), vm["client"], f"TLP:{vm['tlp']}", f"{vm['r'].id} · {PERSONAS[persona]['label']}")
+
+
 def record_json(vm: dict) -> bytes:
     rec = {k: v for k, v in vm["rec"].items() if not k.startswith("_")}
     return json.dumps(rec, indent=2, ensure_ascii=False, default=str).encode()

@@ -13,7 +13,8 @@ import { Segmented } from "../../ui/forms";
 import { statusLabel, type MappedFields, type ResearchQueriesResponse } from "../hunts/query-lifecycle";
 import { groupAnchor, groupQueries, sourceIndex } from "../provenance";
 import { QueryBlock } from "../query-block";
-import type { DetailProps } from "./common";
+import { tacticScope, type DetailProps } from "./common";
+import { TacticFilterChip } from "../kill-chain";
 
 /** Spec §7.3: grouped by IoC / IoA / Vulnerability / TTP. One card per detection, platform variants as tabs. */
 const GROUPS: { type: Query["type"]; label: string; help: string }[] = [
@@ -24,7 +25,7 @@ const GROUPS: { type: Query["type"]; label: string; help: string }[] = [
 ];
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function HuntsTab({ d, reload, canEdit, ws }: DetailProps) {
+export function HuntsTab({ d, reload, canEdit, ws, tacticFilter, setTacticFilter }: DetailProps) {
   const { platformName, workspaces } = useApp();
   const toast = useToast();
   const rec = d.record;
@@ -34,7 +35,11 @@ export function HuntsTab({ d, reload, canEdit, ws }: DetailProps) {
   const [prov, setProv] = useState<string>("all");
   const [busy, setBusy] = useState(false);
   const sources = useMemo(() => sourceIndex(rec), [rec]);
-  const detections = useMemo(() => groupQueries(rec), [rec]);
+  const scope = useMemo(() => tacticScope(rec, tacticFilter), [rec, tacticFilter]);
+  const allDetections = useMemo(() => groupQueries(rec), [rec]);
+  // Kill-chain filter: detections whose queries hunt a technique mapped to the selected tactic.
+  const detections = useMemo(() => scope ? allDetections.filter((g) => g.queries.some((q) => (q.techniques ?? []).some((t) => scope.techniques.has(t) || scope.techniques.has(t.split(".")[0])))) : allDetections,
+    [allDetections, scope]);
   // Server-side field mapping for the active workspace (mapped_body / mapped_lint / mapping_applied per query).
   const [mapped, setMapped] = useState<{ key: string; byId: Record<string, MappedFields> } | null>(null);
   const mapKey = workspace ? `${d.id}|${workspace.id}|${d.version}|${d.updated_at}` : null;
@@ -88,6 +93,10 @@ export function HuntsTab({ d, reload, canEdit, ws }: DetailProps) {
   }
   return (
     <div className="min-w-0 space-y-8">
+      {tacticFilter && (
+        <TacticFilterChip tactic={d.rail.find((t) => t.id === tacticFilter)} count={detections.length} total={allDetections.length}
+          noun="detections" onClear={() => setTacticFilter?.(null)} />
+      )}
       {missingPlatforms.length > 0 && (
         <Alert tone="info" title={`No queries for ${workspace!.name}'s ${missingPlatforms.map((p) => platformName(p, true)).join(", ")}`}
           action={canEdit && <Button size="sm" icon={<RefreshCw />} loading={busy} onClick={() => generate(missingPlatforms)}>Generate {missingPlatforms.map((p) => platformName(p, true)).join(", ")} queries</Button>}>

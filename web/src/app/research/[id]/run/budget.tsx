@@ -25,7 +25,7 @@ function Bar({ label, used, max, pct, unit }: { label: string; used: string; max
           {used} of {max} {unit} · <span className="font-semibold" style={{ color: t === "ok" ? undefined : COLOR[t] }}>{Math.round(pct)}%</span>
         </span>
       </div>
-      <div className="relative h-1.5 overflow-hidden rounded-full bg-[var(--g-100)] dark:bg-[#2E3440]" role="progressbar"
+      <div className="relative h-1.5 overflow-hidden rounded-full bg-[var(--g-100)] dark:bg-[#1F2937]" role="progressbar"
         aria-label={`${label} budget`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(pct, 100))} aria-valuetext={`${Math.round(pct)}% of ${label.toLowerCase()} budget`}>
         <div className="h-full rounded-full transition-[width]" style={{ width: `${Math.min(100, Math.max(0, pct))}%`, background: COLOR[t] }} />
         <span className="absolute top-0 bottom-0 w-px bg-[var(--g-400)]" style={{ left: `${WARN_PCT}%` }} aria-hidden />

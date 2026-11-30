@@ -19,7 +19,7 @@ export function ProgressBar({ value, max, label }: { value?: number; max?: numbe
   const det = value !== undefined && max;
   return (
     <div>
-      <div className="relative h-1 overflow-hidden rounded-full bg-[var(--g-100)] dark:bg-[#2E3440]" role="progressbar"
+      <div className="relative h-1 overflow-hidden rounded-full bg-[var(--g-100)] dark:bg-[#1F2937]" role="progressbar"
         aria-valuenow={det ? value : undefined} aria-valuemax={det ? max : undefined} aria-label={label}>
         {det ? <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (100 * (value ?? 0)) / (max || 1))}%` }} />
           : <div className="progress-indeterminate absolute h-full w-2/5 rounded-full bg-accent" />}

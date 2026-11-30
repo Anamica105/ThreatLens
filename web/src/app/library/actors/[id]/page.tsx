@@ -1,5 +1,7 @@
 "use client";
 
+import { DossierPanels, type Dossier } from "@/components/library/dossier";
+
 import { Pencil } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -24,6 +26,7 @@ interface Actor {
   description: string; first_seen: string | null; last_seen: string | null; research_count: number; rail: Tactic[];
   techniques: { id: string; name: string; tactic_ids: string[]; count: number }[]; tools: { id: string; name: string; type: string; count: number }[];
   seen_in: { id: string; title: string; severity: Severity; status: ResearchStatus; created_at: string }[];
+  dossier?: Dossier;
   provenance?: ProvenanceItem[]; provenance_total?: number;
 }
 
@@ -56,6 +59,7 @@ export default function ActorProfile() {
           </Panel>
           <SourceTrail items={a.provenance} total={a.provenance_total} wsHref={wsHref} />
           <SeenIn items={a.seen_in} />
+          <DossierPanels d={a.dossier} />
         </div>
         <aside className="min-w-0 space-y-4">
           <Panel title="Details">

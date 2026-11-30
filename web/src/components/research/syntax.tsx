@@ -20,6 +20,7 @@ function family(platform: string) {
 const TOKEN = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\/\/.*$|#(?!event_simpleName|repo|type)[^\n]*$|\/(?:\\.|[^/\n])+\/[a-z]*|\b\d+(?:\.\d+)?[dhms]?\b|[|=!<>~]+|[A-Za-z_#@$][\w.:\-#@$~]*)/gm;
 
 export function highlight(body: string, platform: string): React.ReactNode[] {
+  if (platform === "text") return [body]; // sanitized artifacts, lures: no syntax colouring
   const fam = family(platform);
   const kw = new Set(KEYWORDS[fam]);
   const out: React.ReactNode[] = [];

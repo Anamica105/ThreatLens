@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AttackHeatmap, CategoryBars, KpiTile, RankedList, RunsLine } from "@/components/charts";
 import { useApp, useWsHref } from "@/components/providers";
 import { ErrorState, Skeleton } from "@/components/ui/feedback";
@@ -44,11 +44,20 @@ export default function DashboardPage() {
   const [to, setTo] = useState("");
   const q = new URLSearchParams({ period, ...(ws !== "all" ? { ws } : {}), ...(period === "custom" && from && to ? { date_from: from, date_to: to } : {}) });
   const { data, error, reload } = useApi<Dash>(`/api/dashboard?${q}`);
+  // Early in a quarter "This quarter" is empty: open on the last one that has work in it, until the user picks a period.
+  const picked = useRef(false);
+  const [fellBack, setFellBack] = useState(false);
+  useEffect(() => {
+    if (picked.current || period !== "quarter" || !data || data.kpis.runs !== 0 || !data.previous.runs) return;
+    setPeriod("last_quarter");
+    setFellBack(true);
+  }, [data, period]);
+  const choose = (p: string) => { picked.current = true; setFellBack(false); setPeriod(p); };
   const lib = (extra: string) => router.push(wsHref(`/research?from=${data?.period.from ?? ""}&to=${data?.period.to ?? ""}${extra}`));
 
   return (
     <Page>
-      <PageHeader title="Dashboard" description={`${activeWorkspace?.name ?? "All workspaces"} · ${data?.period.label ?? "…"}`}
+      <PageHeader title="Dashboard" description={`${activeWorkspace?.name ?? "All workspaces"} · ${data?.period.label ?? "…"}${fellBack && period === "last_quarter" ? " (nothing yet this quarter)" : ""}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {period === "custom" && (
@@ -57,7 +66,7 @@ export default function DashboardPage() {
                 <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" className="w-40" />
               </>
             )}
-            <Select value={period} onChange={setPeriod} options={PERIODS} ariaLabel="Period" className="w-44" />
+            <Select value={period} onChange={choose} options={PERIODS} ariaLabel="Period" className="w-44" />
           </div>
         } />
       {error ? <ErrorState error={error} onRetry={reload} /> : !data ? <DashSkeleton /> : (

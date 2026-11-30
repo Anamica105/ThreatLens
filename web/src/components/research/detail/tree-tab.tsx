@@ -339,7 +339,7 @@ function NodeView({ n, expanded, dim, selected, focused, match, onActivate, onDe
       opacity={dim ? 0.45 : 1} style={{ cursor: "pointer", transition: "opacity 200ms" }} onClick={onActivate}>
       <title>{kids ? `${label} — click to ${expanded ? "collapse" : "expand"}` : kind === "detection" ? `${label} — click to open the query` : label}</title>
       <rect x={x} y={y} width={w} height={h} rx={kind === "detection" ? 4 : 8} fill={fill} stroke={stroke} strokeWidth={selected || focused ? 2 : 1}
-        className={kind === "behaviour" ? "[fill:var(--g-25)] dark:[fill:#232833]" : undefined} />
+        className={kind === "behaviour" ? "[fill:var(--g-25)] dark:[fill:#141B2A]" : undefined} />
       {focused && !selected && <rect x={x - 2} y={y - 2} width={w + 4} height={h + 4} rx={10} fill="none" stroke="var(--focus-ring)" strokeWidth={2} />}
       {match && <rect x={x - 3} y={y - 3} width={w + 6} height={h + 6} rx={10} fill="none" stroke="var(--sev-medium)" strokeWidth={2} strokeDasharray="4 3" />}
       {kind === "subject" && (

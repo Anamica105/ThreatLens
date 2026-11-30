@@ -11,6 +11,18 @@ export interface DetailProps {
   patchRecord: (changes: Record<string, unknown>, summary?: string) => Promise<void>;
   canEdit: boolean;
   ws: string;
+  /** Kill-chain filter from the header bar (ATT&CK tactic id), applied by the Hunts and IoCs tabs. */
+  tacticFilter?: string | null;
+  setTacticFilter?: (t: string | null) => void;
+}
+
+/** Technique ids (and their parents) the record maps to a tactic, and the sources that reported them. */
+export function tacticScope(rec: { mitre?: { technique_id: string; tactic_id: string; source_ids?: string[] }[] }, tactic: string | null | undefined) {
+  if (!tactic) return null;
+  const rows = (rec.mitre ?? []).filter((m) => m.tactic_id === tactic);
+  const techniques = new Set(rows.flatMap((m) => [m.technique_id, m.technique_id.split(".")[0]]));
+  const sources = new Set(rows.flatMap((m) => m.source_ids ?? []));
+  return { techniques, sources };
 }
 
 /** In-page link (e.g. `?tab=hunts`) that keeps the active `?ws=` workspace. */

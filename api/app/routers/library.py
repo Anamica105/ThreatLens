@@ -30,6 +30,51 @@ def _seen(db: Session, rids: list[str]) -> list[dict]:
     return [{"id": r.id, "title": r.title, "severity": r.severity, "status": r.status, "created_at": iso(r.created_at)} for r in rows]
 
 
+def _dossier(db: Session, rids: list[str]) -> dict:
+    """Cross-campaign memory for an actor or malware family: dated timeline of linked research, targeted sectors,
+    active (non-expired, non-benign) IoCs and hunt outcomes per client across all linked runs."""
+    from datetime import datetime, timezone
+
+    from ..models import Result, Workspace
+    from ..sectors import SECTOR_PROFILES, sector_for_industry
+
+    rows = db.query(Research).filter(Research.id.in_(rids)).all() if rids else []
+    rows.sort(key=lambda r: iso(r.created_at) or "")
+    wss = {w.id: w for w in db.query(Workspace).all()}
+    results = db.query(Result).filter(Result.research_id.in_(rids)).all() if rids else []
+    now = datetime.now(timezone.utc)
+    sectors: Cnt = Cnt()
+    iocs: dict[tuple, dict] = {}
+    timeline = []
+    from .. import ioc_lifecycle, osint
+
+    expiry = osint.get_expiry(db)
+    for r in rows:
+        rec = ioc_lifecycle.annotate(dict(r.record or {}, iocs=[dict(i) for i in (r.record or {}).get("iocs", [])]), expiry, now=now, created=r.created_at)
+        secs = {wss[w].sector for w in r.workspace_ids or [] if w in wss and wss[w].sector}
+        secs |= {s for s in (sector_for_industry(i.get("industry", "")) for i in rec.get("industries", [])) if s}
+        for sct in secs:
+            sectors[sct] += 1
+        for i in rec.get("iocs", []):
+            if i.get("state") != "active":
+                continue
+            k = (i["type"], i["value"])
+            e = iocs.setdefault(k, {"type": i["type"], "value": i["value"], "verdict": i.get("verdict"), "expires_at": i.get("valid_until"),
+                                    "confidence": i.get("confidence"), "research_ids": []})
+            e["research_ids"].append(r.id)
+        timeline.append({"research_id": r.id, "title": r.title, "date": iso(r.published_at or r.created_at), "status": r.status,
+                         "severity": r.severity, "workspaces": [wss[w].name for w in r.workspace_ids or [] if w in wss],
+                         "auto": bool(rec.get("auto_research"))})
+    outcomes = [{"research_id": x.research_id, "workspace_id": x.workspace_id, "workspace": wss[x.workspace_id].name if x.workspace_id in wss else x.workspace_id,
+                 "status": x.status, "summary": x.summary, "updated_at": iso(x.updated_at)} for x in results]
+    outcomes.sort(key=lambda o: o["updated_at"] or "", reverse=True)
+    return {"timeline": timeline,
+            "sectors": [{"sector": k, "label": SECTOR_PROFILES[k]["label"], "count": n} for k, n in sectors.most_common() if k in SECTOR_PROFILES],
+            "active_iocs": sorted(iocs.values(), key=lambda e: (-len(e["research_ids"]), e["type"]))[:100],
+            "hunt_outcomes": outcomes,
+            "outcome_counts": dict(Cnt(o["status"] for o in outcomes))}
+
+
 def _live(db: Session, rids: list[str]) -> list[str]:
     if not rids:
         return []
@@ -216,7 +261,7 @@ def actor(aid: str, db: Session = Depends(get_db)):
             "techniques": [{"id": t, "name": (attack.technique(t) or {}).get("name", t), "tactic_ids": (attack.technique(t) or {}).get("tactic_ids", []), "count": n}
                            for t, n in techs.most_common()],
             "tools": [{"id": k, "name": mal[k].name, "type": mal[k].type, "count": n} for k, n in tools.most_common() if k in mal],
-            "seen_in": _seen(db, rids), **_prov_detail(_Prov(db).items(rids, _actor_pick(a)))}
+            "seen_in": _seen(db, rids), "dossier": _dossier(db, rids), **_prov_detail(_Prov(db).items(rids, _actor_pick(a)))}
 
 
 class ActorPatch(BaseModel):
@@ -281,6 +326,7 @@ def malware_detail(mid: str, db: Session = Depends(get_db)):
     return {"id": m.id, "name": m.name, "type": m.type, "platforms": m.platforms, "capabilities": m.capabilities,
             "hashes": sorted(set(hashes) | set(m.hashes or [])), "first_seen": iso(m.first_seen), "last_seen": iso(m.last_seen),
             "related_actors": [{"id": a, "name": names.get(a, a)} for a in actors], "seen_in": _seen(db, rids), "research_count": len(rids),
+            "dossier": _dossier(db, rids),
             **_prov_detail(_Prov(db).items(rids, _malware_pick(m)))}
 
 
